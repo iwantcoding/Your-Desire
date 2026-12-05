@@ -24,6 +24,7 @@ local SliderAPI = setmetatable({}, { __mode = "k" })
 local ButtonAPI = setmetatable({}, { __mode = "k" })
 local ColorPickerAPI = setmetatable({}, { __mode = "k" })
 local NotificationAPI 
+local RefactorHelpers = {}
 
 --------------------------------------------------------------------------
 
@@ -200,38 +201,6 @@ local function ApplyTheme(name)
         end)
     end
 
-    pcall(function()
-        for k,api in pairs(ToggleAPI) do
-            if type(api) == "table" and type(api.Get) == "function" and type(api.Set) == "function" then
-                local prevOn = api.OnToggle
-                api.OnToggle = nil
-                pcall(api.Set, api.Get())
-                api.OnToggle = prevOn
-            end
-        end
-        for k,api in pairs(SliderAPI) do
-            if type(api) == "table" and type(api.Get) == "function" and type(api.Set) == "function" then
-                local prevOn = api.OnChange
-                api.OnChange = nil
-                pcall(api.Set, api.Get())
-                api.OnChange = prevOn
-            end
-        end
-        for k,api in pairs(ColorPickerAPI) do
-            if type(api) == "table" and type(api.Get) == "function" and type(api.Set) == "function" then
-                local prevOn = api.OnChange
-                api.OnChange = nil
-                pcall(api.Set, api.Get())
-                api.OnChange = prevOn
-            end
-        end
-        for k,api in pairs(DropdownAPI) do
-            if type(api) == "table" and type(api.Get) == "function" and type(api.Set) == "function" then
-                local sel = api.Get()
-                if type(sel) == "table" and sel.index then pcall(api.Set, sel.index) end
-            end
-        end
-    end)
 end
 
 -- ** Themed Registry ** --
@@ -369,16 +338,41 @@ local function RefreshRegisteredThemed()
     end)
 end
 
+function RefactorHelpers.refreshControlTheme(apiRegistry, callbackName)
+    for _, api in pairs(apiRegistry) do
+        if type(api) == "table" and type(api.Set) == "function" and type(api.Get) == "function" then
+            local value = api.Get()
+            local previousCallback = api[callbackName]
+            api[callbackName] = nil
+            local ok, err = pcall(api.Set, value)
+            api[callbackName] = previousCallback
+            if not ok then
+                warn("Could not refresh themed control: " .. tostring(err))
+            end
+        end
+    end
+end
+
+function RefactorHelpers.refreshDropdownTheme()
+    for _, api in pairs(DropdownAPI) do
+        if type(api) == "table" and type(api.Set) == "function" and type(api.Get) == "function" then
+            local selected = api.Get()
+            if type(selected) == "table" and selected.index then
+                api.Set(selected.index)
+            end
+        end
+    end
+end
+
 do
-    local _orig = ApplyTheme
+    local applyThemeColors = ApplyTheme
     ApplyTheme = function(name)
-        _orig(name)
-        pcall(RefreshRegisteredThemed)
-        pcall(function()
-            for k,api in pairs(ToggleAPI) do if type(api) == "table" and api.Set and api.Get then local on = api.OnToggle; api.OnToggle = nil; pcall(api.Set, api.Get()); api.OnToggle = on end end
-            for k,api in pairs(SliderAPI) do if type(api) == "table" and api.Set and api.Get then local on = api.OnChange; api.OnChange = nil; pcall(api.Set, api.Get()); api.OnChange = on end end
-            for k,api in pairs(ColorPickerAPI) do if type(api) == "table" and api.Set and api.Get then local on = api.OnChange; api.OnChange = nil; pcall(api.Set, api.Get()); api.OnChange = on end end
-        end)
+        applyThemeColors(name)
+        RefreshRegisteredThemed()
+        RefactorHelpers.refreshControlTheme(ToggleAPI, "OnToggle")
+        RefactorHelpers.refreshControlTheme(SliderAPI, "OnChange")
+        RefactorHelpers.refreshControlTheme(ColorPickerAPI, "OnChange")
+        RefactorHelpers.refreshDropdownTheme()
     end
 end
 
@@ -405,81 +399,7 @@ end
 -- ** Helper functions start here
 
 
--- ** makeTab
-
-local function makeTab(name, tabsParent, pagesParent, onSelect, colHeaders, warningText)
-    local btn = Instance.new("TextButton")
-    local corner = Instance.new("UICorner") corner.CornerRadius = UDim.new(0, 6) corner.Parent = btn
-    btn.Name = name .. "Tab"
-    btn.Size = UDim2.new(1, -12, 0, 32)
-    btn.AutoButtonColor = false
-    btn.Font = Enum.Font.GothamBold
-    btn.TextSize = 16
-    btn.Text = name
-    btn.BackgroundColor3 = COLORS.panel
-    btn.TextColor3 = COLORS.tabText
-    btn.BorderSizePixel = 0
-    btn.TextXAlignment = Enum.TextXAlignment.Left
-    local btnPad = Instance.new("UIPadding") btnPad.Parent = btn; btnPad.PaddingLeft = UDim.new(0, 12)
-    btn.ZIndex = 10
-    btn:SetAttribute("TabActive", false)
-    btn.ClipsDescendants = true
-
-    -- ** active tab indicator 
-    local indicator = Instance.new("Frame")
-    indicator.Name = "ActiveIndicator"
-    indicator.Size = UDim2.new(0, 4, 1, -8)
-    indicator.Position = UDim2.new(1, -6, 0, 4)
-    indicator.BackgroundColor3 = COLORS.accent
-    indicator.BackgroundTransparency = 1
-    indicator.ZIndex = btn.ZIndex - 1
-    local indCorner = Instance.new("UICorner") indCorner.CornerRadius = UDim.new(0, 2) indCorner.Parent = indicator
-    indicator.Parent = btn
-
-    local page = Instance.new("Frame")
-    page.Name = name .. "Page"
-    page.Size = UDim2.new(1,0,1,0)
-    page.BackgroundTransparency = 1
-    local pageLayout = Instance.new("UIListLayout") pageLayout.Parent = page
-    pageLayout.SortOrder = Enum.SortOrder.LayoutOrder
-    pageLayout.Padding = UDim.new(0, 0)
-    local pagePad = Instance.new("UIPadding") pagePad.Parent = page
-    pagePad.PaddingLeft = UDim.new(0, 8)
-    pagePad.PaddingRight = UDim.new(0, 8)
-    pagePad.PaddingTop = UDim.new(0, 8)
-    pagePad.PaddingBottom = UDim.new(0, 8)
-
-    if tabsParent then btn.Parent = tabsParent end
-    RegisterThemed(btn, function()
-        pcall(function()
-            local ind = btn:FindFirstChild("ActiveIndicator")
-            local isActive = btn:GetAttribute("TabActive") == true
-            if isActive then
-                btn.TextColor3 = COLORS.white
-                btn.BackgroundColor3 = COLORS.accent
-                if ind then ind.BackgroundColor3 = COLORS.accent end
-                if ind then ind.BackgroundTransparency = 0 end
-            else
-                btn.TextColor3 = COLORS.tabText
-                btn.BackgroundColor3 = COLORS.panel
-                if ind then ind.BackgroundColor3 = COLORS.accent end
-                if ind then ind.BackgroundTransparency = 1 end
-            end
-        end)
-    end)
-    if pagesParent then page.Parent = pagesParent end
-    RegisterThemed(page, function()
-        pcall(function()
-            if page and page:IsA("GuiObject") then
-                page.BackgroundTransparency = 1
-            end
-        end)
-    end)
-
-
-------------------------------------------------------------------------
--- ** Warning Modal **
-
+function RefactorHelpers.makeTabWarningHandler(page, warningText)
     local warningOverlay = nil
     local function showWarning()
         if not warningText or type(warningText) ~= "string" then return end
@@ -565,127 +485,235 @@ local function makeTab(name, tabsParent, pagesParent, onSelect, colHeaders, warn
     end
 
     TAB_WARNING_HANDLERS[page] = showWarning
+    return showWarning
+end
 
-    btn.MouseButton1Click:Connect(function()
+function RefactorHelpers.makeTabColumn(page, name, layoutOrder, headerText, headerOrder)
+    local column = Instance.new("Frame")
+    column.Name = name
+    column.Size = UDim2.new(1, 0, 0, 0)
+    column.BackgroundTransparency = 1
+    column.Parent = page
+    column.AutomaticSize = Enum.AutomaticSize.Y
+    column.LayoutOrder = layoutOrder
+    RegisterThemed(column)
+    column.ClipsDescendants = false
+
+    local list = Instance.new("UIListLayout")
+    list.Parent = column
+    list.SortOrder = Enum.SortOrder.LayoutOrder
+    list.Padding = UDim.new(0, 8)
+
+    local padding = Instance.new("UIPadding")
+    padding.Parent = column
+    padding.PaddingLeft = UDim.new(0, 10)
+    padding.PaddingRight = UDim.new(0, 10)
+    padding.PaddingTop = UDim.new(0, 8)
+    padding.PaddingBottom = UDim.new(0, 8)
+
+    if headerText then
+        local header = Instance.new("TextLabel")
+        header.Name = "Header"
+        header.Size = UDim2.new(1, 0, 0, 20)
+        header.BackgroundTransparency = 1
+        header.Font = Enum.Font.GothamBold
+        header.TextSize = 14
+        header.Text = tostring(headerText)
+        header.TextColor3 = COLORS.accent
+        header.TextXAlignment = Enum.TextXAlignment.Left
+        header.LayoutOrder = headerOrder
+        header.Parent = column
+        RegisterThemed(header)
+    end
+
+    return column
+end
+
+function RefactorHelpers.makeCustomTabColumn(page, colName, size, pos, headerText)
+    local column = Instance.new("Frame")
+    column.Name = colName or "Col"
+    column.Size = size or UDim2.new(0.5, -12, 1, -12)
+    column.Position = pos or UDim2.new(0.5, 8, 0, 8)
+    column.BackgroundColor3 = COLORS.panel
+    column.Parent = page
+    column.ClipsDescendants = true
+    local layout = Instance.new("UIListLayout")
+    layout.Parent = column
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
+
+    if headerText then
+        local header = Instance.new("TextLabel")
+        header.Name = "Header"
+        header.Size = UDim2.new(1, -12, 0, 24)
+        header.Position = UDim2.new(0, 6, 0, 6)
+        header.BackgroundTransparency = 1
+        header.Font = Enum.Font.GothamBold
+        header.TextSize = 16
+        header.Text = tostring(headerText)
+        header.TextColor3 = COLORS.textDim
+        header.TextXAlignment = Enum.TextXAlignment.Left
+        header.LayoutOrder = 0
+        header.Parent = column
+    end
+
+    return column
+end
+
+function RefactorHelpers.makeTabButton(name, parent)
+    local button = Instance.new("TextButton")
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 6)
+    corner.Parent = button
+    button.Name = name .. "Tab"
+    button.Size = UDim2.new(1, -12, 0, 32)
+    button.AutoButtonColor = false
+    button.Font = Enum.Font.GothamBold
+    button.TextSize = 16
+    button.Text = name
+    button.BackgroundColor3 = COLORS.panel
+    button.TextColor3 = COLORS.tabText
+    button.BorderSizePixel = 0
+    button.TextXAlignment = Enum.TextXAlignment.Left
+    local padding = Instance.new("UIPadding")
+    padding.Parent = button
+    padding.PaddingLeft = UDim.new(0, 12)
+    button.ZIndex = 10
+    button:SetAttribute("TabActive", false)
+    button.ClipsDescendants = true
+
+    local indicator = Instance.new("Frame")
+    indicator.Name = "ActiveIndicator"
+    indicator.Size = UDim2.new(0, 4, 1, -8)
+    indicator.Position = UDim2.new(1, -6, 0, 4)
+    indicator.BackgroundColor3 = COLORS.accent
+    indicator.BackgroundTransparency = 1
+    indicator.ZIndex = button.ZIndex - 1
+    local indicatorCorner = Instance.new("UICorner")
+    indicatorCorner.CornerRadius = UDim.new(0, 2)
+    indicatorCorner.Parent = indicator
+    indicator.Parent = button
+
+    if parent then button.Parent = parent end
+    RegisterThemed(button, function()
+        pcall(function()
+            local activeIndicator = button:FindFirstChild("ActiveIndicator")
+            local isActive = button:GetAttribute("TabActive") == true
+            if isActive then
+                button.TextColor3 = COLORS.white
+                button.BackgroundColor3 = COLORS.accent
+                if activeIndicator then activeIndicator.BackgroundColor3 = COLORS.accent end
+                if activeIndicator then activeIndicator.BackgroundTransparency = 0 end
+            else
+                button.TextColor3 = COLORS.tabText
+                button.BackgroundColor3 = COLORS.panel
+                if activeIndicator then activeIndicator.BackgroundColor3 = COLORS.accent end
+                if activeIndicator then activeIndicator.BackgroundTransparency = 1 end
+            end
+        end)
+    end)
+
+    return button
+end
+
+function RefactorHelpers.makeTabPage(name, parent)
+    local page = Instance.new("Frame")
+    page.Name = name .. "Page"
+    page.Size = UDim2.new(1,0,1,0)
+    page.BackgroundTransparency = 1
+    local layout = Instance.new("UIListLayout")
+    layout.Parent = page
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
+    layout.Padding = UDim.new(0, 0)
+    local padding = Instance.new("UIPadding")
+    padding.Parent = page
+    padding.PaddingLeft = UDim.new(0, 8)
+    padding.PaddingRight = UDim.new(0, 8)
+    padding.PaddingTop = UDim.new(0, 8)
+    padding.PaddingBottom = UDim.new(0, 8)
+
+    if parent then page.Parent = parent end
+    RegisterThemed(page, function()
+        pcall(function()
+            if page and page:IsA("GuiObject") then
+                page.BackgroundTransparency = 1
+            end
+        end)
+    end)
+
+    return page
+end
+
+function RefactorHelpers.connectTabButton(button, page, onSelect, showWarning)
+    button.MouseButton1Click:Connect(function()
         local mousePos = UserInputService:GetMouseLocation()
-        local lx = math.clamp(mousePos.X - btn.AbsolutePosition.X, 0, btn.AbsoluteSize.X)
-        local ly = math.clamp(mousePos.Y - btn.AbsolutePosition.Y, 0, btn.AbsoluteSize.Y)
+        local x = math.clamp(mousePos.X - button.AbsolutePosition.X, 0, button.AbsoluteSize.X)
+        local y = math.clamp(mousePos.Y - button.AbsolutePosition.Y, 0, button.AbsoluteSize.Y)
         local ripple = Instance.new("Frame")
         ripple.Size = UDim2.new(0, 0, 0, 0)
-        ripple.Position = UDim2.new(0, lx, 0, ly)
+        ripple.Position = UDim2.new(0, x, 0, y)
         ripple.AnchorPoint = Vector2.new(0.5, 0.5)
         ripple.BackgroundColor3 = (COLORS.accent or COLORS.text):Lerp(COLORS.white or Color3.new(1,1,1), 0.22)
         ripple.BackgroundTransparency = 0.6
         ripple.BorderSizePixel = 0
-        ripple.ZIndex = btn.ZIndex + 5
-        local rc = Instance.new("UICorner") rc.CornerRadius = UDim.new(1, 0) rc.Parent = ripple
-        ripple.Parent = btn
-        local maxDim = math.max(btn.AbsoluteSize.X, btn.AbsoluteSize.Y)
-        local final = UDim2.new(0, maxDim * 2, 0, maxDim * 2)
-        local tw = TweenService:Create(ripple, TweenInfo.new(0.42, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Size = final, BackgroundTransparency = 1})
-        tw:Play()
-        tw.Completed:Connect(function()
+        ripple.ZIndex = button.ZIndex + 5
+        local corner = Instance.new("UICorner")
+        corner.CornerRadius = UDim.new(1, 0)
+        corner.Parent = ripple
+        ripple.Parent = button
+        local maxDim = math.max(button.AbsoluteSize.X, button.AbsoluteSize.Y)
+        local finalSize = UDim2.new(0, maxDim * 2, 0, maxDim * 2)
+        local tween = TweenService:Create(ripple, TweenInfo.new(0.42, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            Size = finalSize,
+            BackgroundTransparency = 1,
+        })
+        tween:Play()
+        tween.Completed:Connect(function()
             if ripple and ripple.Parent then ripple:Destroy() end
         end)
-        if type(onSelect) == "function" then pcall(onSelect, btn, page) end
+        if type(onSelect) == "function" then pcall(onSelect, button, page) end
         showWarning()
     end)
 
-    if page and page:IsA("GuiObject") then
-        page:GetPropertyChangedSignal("Visible"):Connect(function()
-            if page.Visible then
-                showWarning()
-            end
-        end)
-    end
+    page:GetPropertyChangedSignal("Visible"):Connect(function()
+        if page.Visible then showWarning() end
+    end)
 
-    btn.MouseEnter:Connect(function()
-        local isActive = btn:GetAttribute("TabActive") == true
+    button.MouseEnter:Connect(function()
+        local isActive = button:GetAttribute("TabActive") == true
         local targetBg = isActive and COLORS.accentHover or COLORS.panelAlt
         local targetText = isActive and COLORS.white or COLORS.tabText
-        pcall(function() TweenService:Create(btn, TweenInfo.new(0.12), {BackgroundColor3 = targetBg, TextColor3 = targetText}):Play() end)
+        pcall(function()
+            TweenService:Create(button, TweenInfo.new(0.12), {
+                BackgroundColor3 = targetBg,
+                TextColor3 = targetText,
+            }):Play()
+        end)
     end)
-    btn.MouseLeave:Connect(function()
-        local isActive = btn:GetAttribute("TabActive") == true
+    button.MouseLeave:Connect(function()
+        local isActive = button:GetAttribute("TabActive") == true
         local targetBg = isActive and COLORS.accent or COLORS.panel
         local targetText = isActive and COLORS.white or COLORS.tabText
-        pcall(function() TweenService:Create(btn, TweenInfo.new(0.12), {BackgroundColor3 = targetBg, TextColor3 = targetText}):Play() end)
+        pcall(function()
+            TweenService:Create(button, TweenInfo.new(0.12), {
+                BackgroundColor3 = targetBg,
+                TextColor3 = targetText,
+            }):Play()
+        end)
     end)
+end
 
----------------------------------------------------------------------------------
+-- ** makeTab
+
+local function makeTab(name, tabsParent, pagesParent, onSelect, colHeaders, warningText)
+    local btn = RefactorHelpers.makeTabButton(name, tabsParent)
+    local page = RefactorHelpers.makeTabPage(name, pagesParent)
+    local showWarning = RefactorHelpers.makeTabWarningHandler(page, warningText)
+    RefactorHelpers.connectTabButton(btn, page, onSelect, showWarning)
 
 -- ** Col Stuff
 
-    -- ** Left col (top)
-    local leftCol = Instance.new("Frame")
-    leftCol.Name = "LeftCol"
-    leftCol.Size = UDim2.new(1, 0, 0, 0)
-    leftCol.BackgroundTransparency = 1
-    leftCol.Parent = page
-    leftCol.AutomaticSize = Enum.AutomaticSize.Y
-    leftCol.LayoutOrder = 0
-    RegisterThemed(leftCol)
-    leftCol.ClipsDescendants = false
-    local list = Instance.new("UIListLayout") list.Parent = leftCol
-    list.SortOrder = Enum.SortOrder.LayoutOrder
-    list.Padding = UDim.new(0, 8)
-    local leftPad = Instance.new("UIPadding") leftPad.Parent = leftCol
-    leftPad.PaddingLeft = UDim.new(0, 10)
-    leftPad.PaddingRight = UDim.new(0, 10)
-    leftPad.PaddingTop = UDim.new(0, 8)
-    leftPad.PaddingBottom = UDim.new(0, 8)
-
-    -- ** Header for left col
-    if colHeaders and colHeaders.Left then
-        local hdr = Instance.new("TextLabel")
-        hdr.Name = "Header"
-        hdr.Size = UDim2.new(1, 0, 0, 20)
-        hdr.BackgroundTransparency = 1
-        hdr.Font = Enum.Font.GothamBold
-        hdr.TextSize = 14
-        hdr.Text = tostring(colHeaders.Left)
-        hdr.TextColor3 = COLORS.accent
-        hdr.TextXAlignment = Enum.TextXAlignment.Left
-        hdr.LayoutOrder = 0
-        hdr.Parent = leftCol
-        RegisterThemed(hdr)
-    end
-
-
-    -- ** Right col (bottom)
-    local rightCol = Instance.new("Frame")
-    rightCol.Name = "RightCol"
-    rightCol.Size = UDim2.new(1, 0, 0, 0)
-    rightCol.BackgroundTransparency = 1
-    rightCol.Parent = page
-    rightCol.AutomaticSize = Enum.AutomaticSize.Y
-    rightCol.LayoutOrder = 2
-    RegisterThemed(rightCol)
-    rightCol.ClipsDescendants = false
-    local list2 = Instance.new("UIListLayout") list2.Parent = rightCol
-    list2.SortOrder = Enum.SortOrder.LayoutOrder
-    list2.Padding = UDim.new(0, 8)
-    local rightPad = Instance.new("UIPadding") rightPad.Parent = rightCol
-    rightPad.PaddingLeft = UDim.new(0, 10)
-    rightPad.PaddingRight = UDim.new(0, 10)
-    rightPad.PaddingTop = UDim.new(0, 8)
-    rightPad.PaddingBottom = UDim.new(0, 8)
-
-    -- ** Header for right col
-    if colHeaders and colHeaders.Right then
-        local hdrr = Instance.new("TextLabel")
-        hdrr.Name = "Header"
-        hdrr.Size = UDim2.new(1, 0, 0, 20)
-        hdrr.BackgroundTransparency = 1
-        hdrr.Font = Enum.Font.GothamBold
-        hdrr.TextSize = 14
-        hdrr.Text = tostring(colHeaders.Right)
-        hdrr.TextColor3 = COLORS.accent
-        hdrr.TextXAlignment = Enum.TextXAlignment.Left
-        hdrr.LayoutOrder = 1
-        hdrr.Parent = rightCol
-        RegisterThemed(hdrr)
-    end
+    local leftCol = RefactorHelpers.makeTabColumn(page, "LeftCol", 0, colHeaders and colHeaders.Left, 0)
+    local rightCol = RefactorHelpers.makeTabColumn(page, "RightCol", 2, colHeaders and colHeaders.Right, 1)
 
     -- ** Horizontal divider between cols
     local divider = Instance.new("Frame")
@@ -705,30 +733,7 @@ local function makeTab(name, tabsParent, pagesParent, onSelect, colHeaders, warn
         LeftCol = leftCol,
         RightCol = rightCol,
         MakeCol = function(colName, size, pos, headerText)
-            local col = Instance.new("Frame")
-            col.Name = colName or "Col"
-            col.Size = size or UDim2.new(0.5, -12, 1, -12)
-            col.Position = pos or UDim2.new(0.5, 8, 0, 8)
-            col.BackgroundColor3 = COLORS.panel
-            col.Parent = page
-            col.ClipsDescendants = true
-            local l = Instance.new("UIListLayout") l.Parent = col
-            l.SortOrder = Enum.SortOrder.LayoutOrder
-            if headerText then
-                local h = Instance.new("TextLabel")
-                h.Name = "Header"
-                h.Size = UDim2.new(1, -12, 0, 24)
-                h.Position = UDim2.new(0, 6, 0, 6)
-                h.BackgroundTransparency = 1
-                h.Font = Enum.Font.GothamBold
-                h.TextSize = 16
-                h.Text = tostring(headerText)
-                h.TextColor3 = COLORS.textDim
-                h.TextXAlignment = Enum.TextXAlignment.Left
-                h.LayoutOrder = 0
-                h.Parent = col
-            end
-            return col
+            return RefactorHelpers.makeCustomTabColumn(page, colName, size, pos, headerText)
         end,
     }
 
@@ -1605,6 +1610,88 @@ end
 
 
 -- ** makeKeyBindButton
+function RefactorHelpers.bindKeybindContextMenu(frame, button, userInputService, isDisabled, toggleDisabled)
+    local popup, popupConn, leaveConn
+    local function closePopup()
+        if popupConn and typeof(popupConn) == "RBXScriptConnection" then popupConn:Disconnect() end
+        if leaveConn and typeof(leaveConn) == "RBXScriptConnection" then leaveConn:Disconnect() end
+        popupConn = nil
+        leaveConn = nil
+        if popup and popup.Parent then popup:Destroy() end
+        popup = nil
+    end
+
+    button.MouseButton2Click:Connect(function()
+        closePopup()
+
+        popup = Instance.new("Frame")
+        popup.Size = UDim2.new(0, 100, 0, 36)
+        popup.Position = UDim2.new(1, -4, 0, 28)
+        popup.AnchorPoint = Vector2.new(1, 0)
+        popup.BackgroundColor3 = COLORS.panelDark
+        popup.Parent = frame
+        popup.ZIndex = 9999
+        local corner = Instance.new("UICorner")
+        corner.CornerRadius = UDim.new(0, 6)
+        corner.Parent = popup
+
+        local actionFrame = makeButton(popup, "")
+        actionFrame.Size = UDim2.new(0, 40, 0, 20)
+        actionFrame.BackgroundTransparency = 1
+        actionFrame.Position = UDim2.new(0.5, 0, 0, 8)
+        actionFrame.AnchorPoint = Vector2.new(0.5, 0)
+        local actionButton = actionFrame:FindFirstChildWhichIsA("TextButton")
+        if actionButton then
+            actionButton.Size = UDim2.new(1, 0, 1, 0)
+            actionButton.Text = isDisabled() and "Enable" or "Disable"
+            actionButton.ZIndex = 9999
+            actionButton.BackgroundColor3 = COLORS.panel
+            actionButton.MouseButton1Click:Connect(function()
+                toggleDisabled()
+                closePopup()
+            end)
+        end
+
+        local closeFrame = makeButton(popup, "")
+        closeFrame.Size = UDim2.new(0, 18, 0, 18)
+        closeFrame.Position = UDim2.new(1, -6, 0, 6)
+        closeFrame.AnchorPoint = Vector2.new(1, 0)
+        local closeButton = closeFrame:FindFirstChildWhichIsA("TextButton")
+        if closeButton then
+            closeButton.Size = UDim2.new(1, 0, 1, 0)
+            closeButton.Text = "X"
+            closeButton.ZIndex = 9999
+            closeButton.BackgroundTransparency = 1
+            closeButton.MouseButton1Click:Connect(closePopup)
+        end
+
+        local activePopup = popup
+        leaveConn = popup.MouseLeave:Connect(function()
+            task.delay(2, function()
+                if popup == activePopup then closePopup() end
+            end)
+        end)
+
+        popupConn = userInputService.InputBegan:Connect(function(input, gameProcessed)
+            if gameProcessed then return end
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                if popup and popup.Parent then
+                    local pos = userInputService:GetMouseLocation()
+                    local function containsPoint(instance)
+                        local position = instance.AbsolutePosition
+                        local size = instance.AbsoluteSize
+                        return pos.X >= position.X and pos.X <= position.X + size.X
+                            and pos.Y >= position.Y and pos.Y <= position.Y + size.Y
+                    end
+                    if not (containsPoint(popup) or containsPoint(button)) then
+                        closePopup()
+                    end
+                end
+            end
+        end)
+    end)
+end
+
 local function makeKeyBindButton(parent, title, defaultKey)
     local frame = Instance.new("Frame")
     frame.Size = UDim2.new(1,0,0,34)
@@ -1652,6 +1739,30 @@ local function makeKeyBindButton(parent, title, defaultKey)
     local inputConn = nil
     local UserInputService = game:GetService("UserInputService")
     local keyListenerConn = nil
+    local function isDisabled()
+        local api = KeybindAPI[frame]
+        if api and type(api.IsDisabled) == "function" then
+            return api.IsDisabled()
+        end
+        return DisabledKeybinds and DisabledKeybinds[frame] == true or false
+    end
+
+    local function toggleDisabled()
+        local api = KeybindAPI[frame]
+        if api and type(api.ToggleDisabled) == "function" then
+            api.ToggleDisabled()
+        elseif api and type(api.SetDisabled) == "function" and type(api.IsDisabled) == "function" then
+            api.SetDisabled(not api.IsDisabled())
+        else
+            DisabledKeybinds = DisabledKeybinds or {}
+            DisabledKeybinds[frame] = not DisabledKeybinds[frame]
+            if api and type(api.SetDisabledAppearance) == "function" then
+                api.SetDisabledAppearance(DisabledKeybinds[frame])
+            end
+        end
+        if api and type(api.Refresh) == "function" then api.Refresh() end
+    end
+
     local function stopKeyListener()
         if keyListenerConn and keyListenerConn.Disconnect then keyListenerConn:Disconnect() end
         keyListenerConn = nil
@@ -1662,14 +1773,8 @@ local function makeKeyBindButton(parent, title, defaultKey)
         keyListenerConn = UserInputService.InputBegan:Connect(function(input, gameProcessed)
             if gameProcessed then return end
             if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
-            local isDisabled = false
             local api = KeybindAPI[frame]
-            if api and type(api.IsDisabled) == "function" then
-                isDisabled = api.IsDisabled()
-            else
-                isDisabled = (DisabledKeybinds and DisabledKeybinds[frame] == true) or false
-            end
-            if input.KeyCode == bound and not isDisabled then
+            if input.KeyCode == bound and not isDisabled() then
                 if api and type(api.OnActivate) == "function" then
                     api.OnActivate(bound)
                 end
@@ -1683,14 +1788,7 @@ local function makeKeyBindButton(parent, title, defaultKey)
         if listening then
             btn.Text = 'Press enter to save keybind to "' .. (title or "keybind") .. '"!'
         else
-            local isDisabled = false
-            local api = KeybindAPI[frame]
-            if api and type(api.IsDisabled) == "function" then
-                isDisabled = api.IsDisabled()
-            else
-                isDisabled = (DisabledKeybinds and DisabledKeybinds[frame] == true) or false
-            end
-            if isDisabled then
+            if isDisabled() then
                 btn.Text = keyName(current) .. " (Disabled)"
                 btn.TextColor3 = (COLORS and COLORS.divider) or Color3.fromRGB(150,150,150)
             else
@@ -1749,148 +1847,7 @@ local function makeKeyBindButton(parent, title, defaultKey)
 
     startKeyListener(current)
 
-    -- ** right click to enalbe/disable keybind
-    do
-        local popup
-        local popupConn
-        local leaveConn
-        btn.MouseButton2Click:Connect(function()
-            if popup and popup.Parent then popup:Destroy() popup = nil end
-            if popupConn then if typeof(popupConn) == "RBXScriptConnection" then popupConn:Disconnect() end popupConn = nil end
-            if leaveConn then if typeof(leaveConn) == "RBXScriptConnection" then leaveConn:Disconnect() end leaveConn = nil end
-
-            popup = Instance.new("Frame")
-            popup.Size = UDim2.new(0, 100, 0, 36)
-            popup.Position = UDim2.new(1, -4, 0, 28)
-            popup.AnchorPoint = Vector2.new(1, 0)
-            popup.BackgroundColor3 = COLORS.panelDark
-            popup.Parent = frame
-            popup.ZIndex = 9999
-            local pc = Instance.new("UICorner") pc.CornerRadius = UDim.new(0,6) pc.Parent = popup
-
-            local actionFrame = makeButton(popup, "")
-            actionFrame.Size = UDim2.new(0, 40, 0, 20)
-            actionFrame.BackgroundTransparency = 1
-            actionFrame.Position = UDim2.new(0.5, 0, 0, 8)
-            actionFrame.AnchorPoint = Vector2.new(0.5, 0)
-            local innerBtn = nil
-            for _,c in ipairs(actionFrame:GetChildren()) do if c:IsA("TextButton") then innerBtn = c break end end
-            if innerBtn then
-                innerBtn.Size = UDim2.new(1, 0, 1, 0)
-                local isDisabled = false
-                local api = KeybindAPI[frame]
-                if api and type(api.IsDisabled) == "function" then
-                    isDisabled = api.IsDisabled()
-                else
-                    isDisabled = (DisabledKeybinds and DisabledKeybinds[frame] == true) or false
-                end
-                innerBtn.Text = (isDisabled and "Enable" or "Disable")
-                innerBtn.ZIndex = 9999
-                innerBtn.BackgroundColor3 = COLORS.panel
-            end
-            if innerBtn then
-                innerBtn.MouseButton1Click:Connect(function()
-                    local api = KeybindAPI[frame]
-                    if api and type(api.ToggleDisabled) == "function" then
-                        api.ToggleDisabled()
-                    elseif api and type(api.SetDisabled) == "function" and type(api.IsDisabled) == "function" then
-                        api.SetDisabled(not api.IsDisabled())
-                    else
-                        DisabledKeybinds = DisabledKeybinds or {}
-                        DisabledKeybinds[frame] = not DisabledKeybinds[frame]
-                        if api and type(api.SetDisabledAppearance) == "function" then api.SetDisabledAppearance(DisabledKeybinds[frame]) end
-                    end
-                    if api and type(api.Refresh) == "function" then api.Refresh() end
-                    if popup and popup.Parent then popup:Destroy() popup = nil end
-                    if popupConn then if typeof(popupConn) == "RBXScriptConnection" then popupConn:Disconnect() end popupConn = nil end
-                end)
-            end
-
-            local closeFrame = makeButton(popup, "")
-            closeFrame.Size = UDim2.new(0, 18, 0, 18)
-            closeFrame.Position = UDim2.new(1, -6, 0, 6)
-            closeFrame.AnchorPoint = Vector2.new(1, 0)
-            local closeInner = nil
-            for _,c in ipairs(closeFrame:GetChildren()) do if c:IsA("TextButton") then closeInner = c break end end
-            if closeInner then
-                closeInner.Size = UDim2.new(1, 0, 1, 0)
-                closeInner.Text = "X"
-                closeInner.ZIndex = 9999
-                closeInner.BackgroundTransparency = 1
-            end
-            if type(ButtonAPI) == "table" and ButtonAPI[closeFrame] then
-                ButtonAPI[closeFrame].OnClick = function()
-                    if popup and popup.Parent then popup:Destroy() popup = nil end
-                    if popupConn then if typeof(popupConn) == "RBXScriptConnection" then popupConn:Disconnect() end popupConn = nil end
-                end
-            end
-
-            local actionBtn = innerBtn
-            if not actionBtn then
-                for _,c in ipairs(actionFrame:GetChildren()) do if c:IsA("TextButton") then actionBtn = c break end end
-            end
-            local closeBtn = closeInner
-            if not closeBtn then
-                for _,c in ipairs(closeFrame:GetChildren()) do if c:IsA("TextButton") then closeBtn = c break end end
-            end
-            if actionBtn then
-                actionBtn.MouseButton1Click:Connect(function()
-                    local api = KeybindAPI[frame]
-                    if api and type(api.ToggleDisabled) == "function" then
-                        api.ToggleDisabled()
-                    elseif api and type(api.SetDisabled) == "function" and type(api.IsDisabled) == "function" then
-                        api.SetDisabled(not api.IsDisabled())
-                    else
-                        DisabledKeybinds = DisabledKeybinds or {}
-                        DisabledKeybinds[frame] = not DisabledKeybinds[frame]
-                        if api and type(api.SetDisabledAppearance) == "function" then api.SetDisabledAppearance(DisabledKeybinds[frame]) end
-                    end
-                    if api and type(api.Refresh) == "function" then api.Refresh() end
-                    if popup and popup.Parent then popup:Destroy() popup = nil end
-                    if popupConn then if typeof(popupConn) == "RBXScriptConnection" then popupConn:Disconnect() end popupConn = nil end
-                end)
-            end
-            if closeBtn then
-                closeBtn.MouseButton1Click:Connect(function()
-                    if popup and popup.Parent then popup:Destroy() popup = nil end
-                    if popupConn then if typeof(popupConn) == "RBXScriptConnection" then popupConn:Disconnect() end popupConn = nil end
-                end)
-            end
-
-            leaveConn = popup.MouseEnter:Connect(function()
-                if leaveConn then if typeof(leaveConn) == "RBXScriptConnection" then leaveConn:Disconnect() end end
-                leaveConn = nil
-            end)
-            leaveConn = popup.MouseLeave:Connect(function()
-                task.delay(2, function()
-                    if popup and popup.Parent then popup:Destroy() popup = nil end
-                    if popupConn then if typeof(popupConn) == "RBXScriptConnection" then popupConn:Disconnect() end popupConn = nil end
-                end)
-            end)
-
-            popupConn = UserInputService.InputBegan:Connect(function(input, gameProcessed)
-                if gameProcessed then return end
-                if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                    local target = input.Target
-                    if popup and popup.Parent then
-                        local pos = UserInputService:GetMouseLocation()
-                        local function inside(inst)
-                            if not inst then return false end
-                            if typeof(inst) ~= "Instance" then return false end
-                            local ap = inst.AbsolutePosition
-                            local as = inst.AbsoluteSize
-                            return pos.X >= ap.X and pos.X <= ap.X + as.X and pos.Y >= ap.Y and pos.Y <= ap.Y + as.Y
-                        end
-                        if not (inside(popup) or inside(btn)) then
-                            popup:Destroy()
-                            popup = nil
-                            if popupConn then if typeof(popupConn) == "RBXScriptConnection" then popupConn:Disconnect() end popupConn = nil end
-                        end
-                    end
-                end
-            end)
-        end)
-    end
+    RefactorHelpers.bindKeybindContextMenu(frame, btn, UserInputService, isDisabled, toggleDisabled)
 
     KeybindAPI[frame].SetDisabledAppearance = function(disabled)
         if disabled then
@@ -2124,6 +2081,13 @@ local function makeDropDownList(parent, labelText, items, defaultIndex)
             end
         end,
         Get = function() return selected end,
+        FindIndexByValue = function(value)
+            for index, item in ipairs(items) do
+                if tostring(item) == tostring(value) then
+                    return index
+                end
+            end
+        end,
         SetSelected = function(idx, on)
             selectedIndices[idx] = (on == true)
             if btnRefs[idx] then
@@ -2726,17 +2690,44 @@ end
 -- ** Config Stuff
 local CONFIG_FILE = "Rivals-Config.json"
 local function readConfig()
-    local ok, contents = pcall(function() return readfile(CONFIG_FILE) end)
-    if not ok or not contents then return {} end
-    local success, decoded = pcall(function() return HttpService:JSONDecode(contents) end)
-    if not success then return {} end
-    return decoded or {}
+    if type(readfile) ~= "function" then
+        warn("Config could not be loaded: readfile is unavailable")
+        return {}
+    end
+
+    local ok, contents = pcall(readfile, CONFIG_FILE)
+    if not ok then
+        warn("Config could not be read: " .. tostring(contents))
+        return {}
+    end
+    if type(contents) ~= "string" or contents == "" then return {} end
+
+    local decodedOk, decoded = pcall(function()
+        return HttpService:JSONDecode(contents)
+    end)
+    if not decodedOk then
+        warn("Config contains invalid JSON: " .. tostring(decoded))
+        return {}
+    end
+    if type(decoded) ~= "table" then
+        warn("Config must contain a JSON object")
+        return {}
+    end
+    return decoded
 end
 
 local function writeConfig(tbl)
-    local ok, encoded = pcall(function() return HttpService:JSONEncode(tbl) end)
-    if not ok then return false end
-    pcall(function() writefile(CONFIG_FILE, encoded) end)
+    if type(writefile) ~= "function" then
+        return false, "writefile is unavailable"
+    end
+
+    local encodedOk, encoded = pcall(function()
+        return HttpService:JSONEncode(tbl)
+    end)
+    if not encodedOk then return false, encoded end
+
+    local writeOk, writeError = pcall(writefile, CONFIG_FILE, encoded)
+    if not writeOk then return false, writeError end
     return true
 end
 
@@ -2744,34 +2735,34 @@ local Config = readConfig()
 local NOTIFICATIONS_ENABLED = nil
 
 local function SaveConfig()
-    writeConfig(Config)
+    return writeConfig(Config)
 end
 
 local function SetConfig(key, value)
     Config[key] = value
-    SaveConfig()
-end
-
-do
-    local ok, v = pcall(function() return Config["settings.enableNotifications"] end)
-    if ok and type(v) == "boolean" then
-        NOTIFICATIONS_ENABLED = v
-    else
-        NOTIFICATIONS_ENABLED = true
+    if key == "settings.enableNotifications" then
+        NOTIFICATIONS_ENABLED = not not value
     end
-    local _origSetConfig = SetConfig
-    SetConfig = function(key, value)
-        Config[key] = value
-        if key == "settings.enableNotifications" then
-            NOTIFICATIONS_ENABLED = not not value
-        end
-        if key == "settings.debugMode" then
-            for _, api in ipairs(DEBUG_LABELS) do
-                pcall(function() if api and type(api.Show) == "function" then api.Show(not not value) end end)
+
+    if key == "settings.debugMode" then
+        for _, api in ipairs(DEBUG_LABELS) do
+            if api and type(api.Show) == "function" then
+                api.Show(not not value)
             end
         end
-        SaveConfig()
     end
+
+    local saved, saveError = SaveConfig()
+    if not saved then
+        warn("Config could not be saved: " .. tostring(saveError))
+    end
+    return saved, saveError
+end
+
+if type(Config["settings.enableNotifications"]) == "boolean" then
+    NOTIFICATIONS_ENABLED = Config["settings.enableNotifications"]
+else
+    NOTIFICATIONS_ENABLED = true
 end
 
 local function GetConfig(key, default)
@@ -2940,29 +2931,16 @@ local function BindDropDownToConfig(dropdownFrame, key, defaultIndex)
     if not api then return end
 
     local saved = GetConfig(key, nil)
+    local selectedIndex
     if type(saved) == "number" then
-        pcall(function() if api.Set then api.Set(saved) end end)
+        selectedIndex = saved
     elseif type(saved) == "string" then
-        local orig = nil
-        pcall(function() orig = (api.Get and api.Get()) end)
-        local found = false
-        for i = 1, 50 do
-            if api.Set then
-                local ok, err = pcall(function() api.Set(i) end)
-                if not ok then break end
-            end
-            local sel = nil
-            pcall(function() sel = (api.Get and api.Get()) end)
-            if sel and sel.value and tostring(sel.value) == tostring(saved) then
-                found = true
-                break
-            end
-        end
-        if not found then
-            pcall(function() if orig and orig.index and api.Set then api.Set(orig.index) end end)
-        end
+        selectedIndex = api.FindIndexByValue and api.FindIndexByValue(saved)
     else
-        if defaultIndex and api.Set then pcall(function() api.Set(defaultIndex) end) end
+        selectedIndex = defaultIndex
+    end
+    if selectedIndex and api.Set then
+        api.Set(selectedIndex)
     end
 
     do
@@ -3080,7 +3058,7 @@ local function showUnsupportedPopup()
         end)
     end)
 
-    pcall(RefreshRegisteredThemed)
+    RefreshRegisteredThemed()
 
     local choice
     btnNo.MouseButton1Click:Connect(function() choice = false end)
@@ -3098,10 +3076,7 @@ end
 
 -- ** Unsupported game check ends here **
 
-do
-    local ok, res = pcall(function() if type(showUnsupportedPopup) == "function" then return showUnsupportedPopup() end end)
-    if ok and res == false then return end
-end
+if showUnsupportedPopup() == false then return end
 
 --------------------------------------------------------------------------
 
@@ -3351,10 +3326,6 @@ local function showUnloadConfirm()
     btnYes.MouseLeave:Connect(function() TweenService:Create(btnYes, TweenInfo.new(0.12), {BackgroundColor3 = COLORS.accent}):Play() end)
 
     btnNo.MouseButton1Click:Connect(function()
-        pop:Destroy()
-    end)
-
-    btnNo.MouseButton1Click:Connect(function()
         if overlay and overlay.Parent then overlay:Destroy() end
         pop:Destroy()
     end)
@@ -3364,7 +3335,7 @@ local function showUnloadConfirm()
 
         -------------------- Break for Unload --------------------
         if type(_G) == "table" and _G.RivalsCHTUI and type(_G.RivalsCHTUI.RunUnload) == "function" then
-            pcall(_G.RivalsCHTUI.RunUnload)
+            _G.RivalsCHTUI.RunUnload()
         end
     end)
 end
@@ -3843,6 +3814,7 @@ pcall(function() _G.RivalsCHT_Notification = NotificationAPI end)
 -------------- Break --------------------
 
 local UnloadHandlers = {}
+RefactorHelpers.isUnloading = false
 local function RegisterUnload(fn)
     if type(fn) == "function" then
         table.insert(UnloadHandlers, fn)
@@ -3850,32 +3822,34 @@ local function RegisterUnload(fn)
 end
 
 local function RunUnload()
+    if RefactorHelpers.isUnloading then return end
+    RefactorHelpers.isUnloading = true
+
     for _, fn in ipairs(UnloadHandlers) do
-        pcall(fn)
+        local ok, err = pcall(fn)
+        if not ok then
+            warn("Unload handler failed: " .. tostring(err))
+        end
     end
-    pcall(SaveConfig)
-    pcall(function()
-        if gui and gui.Parent then gui:Destroy() end
-    end)
-    pcall(function()
-        local Players = game:GetService("Players")
-        local CoreGui = game:GetService("CoreGui")
-        pcall(function()
-            if gui and gui.Parent then gui:Destroy() end
-        end)
-        pcall(function()
-            local notifRoot = CoreGui:FindFirstChild("Rivals_Notifications")
-            if notifRoot then notifRoot:Destroy() end
-            local lp = Players.LocalPlayer
-            if lp then
-                local pg = lp:FindFirstChild("PlayerGui")
-                if pg then
-                    local pgNotif = pg:FindFirstChild("Rivals_Notifications")
-                    if pgNotif then pgNotif:Destroy() end
-                end
-            end
-        end)
-    end)
+
+    local saved, saveError = SaveConfig()
+    if not saved then
+        warn("Config could not be saved during unload: " .. tostring(saveError))
+    end
+
+    if gui and gui.Parent then gui:Destroy() end
+
+    local players = game:GetService("Players")
+    local coreGui = game:GetService("CoreGui")
+    local notificationRoot = coreGui:FindFirstChild("Rivals_Notifications")
+    if notificationRoot then notificationRoot:Destroy() end
+
+    local localPlayer = players.LocalPlayer
+    local playerGui = localPlayer and localPlayer:FindFirstChild("PlayerGui")
+    local playerNotificationRoot = playerGui and playerGui:FindFirstChild("Rivals_Notifications")
+    if playerNotificationRoot then
+        playerNotificationRoot:Destroy()
+    end
 end
 
 _G.RivalsCHTUI.RegisterUnload = RegisterUnload
@@ -3904,7 +3878,7 @@ do
         attrConn = myMarker:GetAttributeChangedSignal("Unload"):Connect(function()
             local v = myMarker:GetAttribute("Unload")
             if v then
-                pcall(RunUnload)
+                RunUnload()
             end
         end)
     end
@@ -3923,7 +3897,7 @@ do
         pcall(function() if myMarker and myMarker.Parent then myMarker:Destroy() end end)
     end)
 
-    pcall(function() _G.RivalsCHTUI.Unload = RunUnload end)
+    _G.RivalsCHTUI.Unload = RunUnload
 end
 
 --------------------------------------------------------------------------
