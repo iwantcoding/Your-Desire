@@ -194,9 +194,9 @@ Spray = {
 
 -- ** Team Check API Logic Starts Here **
 local teammateCache = {}
-_G.RivalsCHT_TeamCheck = _G.RivalsCHT_TeamCheck or {}
+local TeamCheck = {}
 do
-    local teamApi = _G.RivalsCHT_TeamCheck
+    local teamApi = TeamCheck
     teamApi.GetCache = function() return teammateCache end
 
     local function resolvePlayer(playerOrName)
@@ -1204,6 +1204,7 @@ end
 ---------------------------------------------------------------------------
 
 -- ** Aimbot Logic Starts Here **
+local Aimbot = {}
 
 do
     local KEY_CONFIG = "combat.enableAimbotKey"
@@ -1457,7 +1458,7 @@ do
             if pl ~= Players.LocalPlayer then
                 local ch = pl.Character
                 if ch then
-                        local okAlive, aliveRes = pcall(function() return _G.RivalsCHT_Aimbot.IsAlive(ch) end)
+                        local okAlive, aliveRes = pcall(function() return Aimbot.IsAlive(ch) end)
                         if not okAlive or not aliveRes then continue end
                         local head = ch:FindFirstChild("Head") or ch:FindFirstChild("HumanoidRootPart")
                         if head and head.Position then
@@ -1588,7 +1589,7 @@ do
         if loopConn then return end
         loopConn = RunService.RenderStepped:Connect(function()
             local nowDebug = tick()
-            local forceActive = (_G.RivalsCHT_Aimbot and _G.RivalsCHT_Aimbot.ForceActive) or false
+            local forceActive = (Aimbot and Aimbot.ForceActive) or false
             if not leftDown and not forceActive then return end
             local api = ToggleAPI[C.aimbotToggle]
             local enabled = api and api.Get and api.Get()
@@ -1603,7 +1604,7 @@ do
             if head and head.Position then
                 if persistentEnabled then
                     persistentTarget = { model = head.Parent, player = Players:GetPlayerFromCharacter(head.Parent), lastPos = head.Position, t = now }
-                    if type(_G) == "table" and _G.RivalsCHT_Aimbot then _G.RivalsCHT_Aimbot.PersistentTarget = persistentTarget end
+                    if Aimbot then Aimbot.PersistentTarget = persistentTarget end
                 end
             else
                 if persistentEnabled and persistentTarget and persistentTarget.model and persistentTarget.model.Parent then
@@ -1619,7 +1620,7 @@ do
                             head = { Position = persistentTarget.lastPos }
                         else
                             persistentTarget = nil
-                            if type(_G) == "table" and _G.RivalsCHT_Aimbot then _G.RivalsCHT_Aimbot.PersistentTarget = nil end
+                            if Aimbot then Aimbot.PersistentTarget = nil end
                         end
                     end
                 end
@@ -1748,9 +1749,9 @@ do
                                 end)
                                 local isTeam = false
                                 pcall(function()
-                                    if type(_G) == "table" and _G.RivalsCHT_TeamCheck and type(_G.RivalsCHT_TeamCheck.IsTeammate) == "function" then
+                                    if TeamCheck and type(TeamCheck.IsTeammate) == "function" then
                                         local pl = Players:GetPlayerFromCharacter(head.Parent)
-                                        isTeam = pl and _G.RivalsCHT_TeamCheck.IsTeammate(pl) or false
+                                        isTeam = pl and TeamCheck.IsTeammate(pl) or false
                                     end
                                 end)
                                 local name = (head.Parent and head.Parent.Name) or "model"
@@ -1815,42 +1816,41 @@ do
             end
         end
     end)
-    _G.RivalsCHT_Aimbot = _G.RivalsCHT_Aimbot or {}
-    _G.RivalsCHT_Aimbot.Start = startLoop
-    _G.RivalsCHT_Aimbot.Stop = stopLoop
-    _G.RivalsCHT_Aimbot.ForceActive = false
-    _G.RivalsCHT_Aimbot.IsEnabled = function()
+    Aimbot.Start = startLoop
+    Aimbot.Stop = stopLoop
+    Aimbot.ForceActive = false
+    Aimbot.IsEnabled = function()
         local api = ToggleAPI[C.aimbotToggle]
         return api and api.Get and api.Get()
     end
-    _G.RivalsCHT_Aimbot.Trigger = function()
+    Aimbot.Trigger = function()
         if persistentTarget and persistentTarget.model then
-            if not _G.RivalsCHT_Aimbot.IsAlive(persistentTarget.model) then
-                pcall(function() _G.RivalsCHT_Aimbot.ClearPersistentTarget() end)
+            if not Aimbot.IsAlive(persistentTarget.model) then
+                pcall(function() Aimbot.ClearPersistentTarget() end)
                 return
             end
         end
-        _G.RivalsCHT_Aimbot.ForceActive = true
-        pcall(function() _G.RivalsCHT_Aimbot.Start() end)
+        Aimbot.ForceActive = true
+        pcall(function() Aimbot.Start() end)
     end
-    _G.RivalsCHT_Aimbot.Release = function()
-        _G.RivalsCHT_Aimbot.ForceActive = false
-        pcall(function() _G.RivalsCHT_Aimbot.Stop() end)
+    Aimbot.Release = function()
+        Aimbot.ForceActive = false
+        pcall(function() Aimbot.Stop() end)
     end
-    _G.RivalsCHT_Aimbot.GetPersistentTarget = function()
+    Aimbot.GetPersistentTarget = function()
         return persistentTarget
     end
-    _G.RivalsCHT_Aimbot.HasPersistentTarget = function()
+    Aimbot.HasPersistentTarget = function()
         return persistentTarget ~= nil
     end
-    _G.RivalsCHT_Aimbot.SetPersistentTarget = function(model)
+    Aimbot.SetPersistentTarget = function(model)
         if not model then return end
-        if not _G.RivalsCHT_Aimbot.IsAlive(model) then return end
+        if not Aimbot.IsAlive(model) then return end
         persistentTarget = { model = model, player = Players:GetPlayerFromCharacter(model), lastPos = (model:FindFirstChild("Head") and model:FindFirstChild("Head").Position) or (model.PrimaryPart and model.PrimaryPart.Position), t = tick() }
-        if type(_G) == "table" and _G.RivalsCHT_Aimbot then _G.RivalsCHT_Aimbot.PersistentTarget = persistentTarget end
+        if Aimbot then Aimbot.PersistentTarget = persistentTarget end
     end
 
-    _G.RivalsCHT_Aimbot.IsAlive = function(target)
+    Aimbot.IsAlive = function(target)
         local Players = game:GetService("Players")
         local ok, hum
         if type(target) == "string" then
@@ -1876,46 +1876,9 @@ do
         if hum.Health == nil then return true end
         return (hum.Health > 0)
     end
-    _G.RivalsCHT_Aimbot.ClearPersistentTarget = function()
+    Aimbot.ClearPersistentTarget = function()
         persistentTarget = nil
-        if type(_G) == "table" and _G.RivalsCHT_Aimbot then _G.RivalsCHT_Aimbot.PersistentTarget = nil end
-    end
-    -- ** Aim Assist API to get if humanoid head is in FOV
-    _G.RivalsCHT_AimAssist = _G.RivalsCHT_AimAssist or {}
-    _G.RivalsCHT_AimAssist.IsHeadInFOV = function(target)
-        local headPos = nil
-        local headInst = nil
-        local Players = game:GetService("Players")
-        if type(target) == "string" then
-            local pl = Players:FindFirstChild(target)
-            if pl and pl.Character then
-                headInst = pl.Character:FindFirstChild("Head") or pl.Character:FindFirstChild("UpperTorso") or pl.Character:FindFirstChild("HumanoidRootPart")
-                if headInst and headInst.Position then headPos = headInst.Position end
-            end
-        elseif typeof(target) == "Instance" then
-            if target:IsA("Model") then
-                headInst = target:FindFirstChild("Head") or target:FindFirstChild("UpperTorso") or target:FindFirstChild("HumanoidRootPart")
-                if headInst and headInst.Position then headPos = headInst.Position end
-            elseif target:IsA("BasePart") then
-                headInst = target
-                headPos = target.Position
-            end
-        elseif typeof(target) == "Vector3" then
-            headPos = target
-        end
-
-        local cam = workspace.CurrentCamera
-        if not cam or not headPos then return false, nil, nil, headInst end
-
-        local p = cam:WorldToViewportPoint(headPos)
-        if not p or p.Z <= 0 then return false, nil, nil, headInst end
-        local vs = cam.ViewportSize
-        local cx, cy = vs.X * 0.5, vs.Y * 0.5
-        local dx = p.X - cx
-        local dy = p.Y - cy
-        local dist = math.sqrt(dx*dx + dy*dy)
-        local inFov = (dist <= (fovMax or 0))
-        return inFov, dist, Vector2.new(p.X, p.Y), headInst
+        if Aimbot then Aimbot.PersistentTarget = nil end
     end
 end
 
@@ -1961,21 +1924,21 @@ do
         local releaseConn
         api.OnActivate = function()
             if api.IsDisabled and api.IsDisabled() then return end
-            if _G.RivalsCHT_Aimbot then
-                _G.RivalsCHT_Aimbot.ForceActive = true
-                _G.RivalsCHT_Aimbot.Start()
+            if Aimbot then
+                Aimbot.ForceActive = true
+                Aimbot.Start()
             end
             if releaseConn and releaseConn.Disconnect then releaseConn:Disconnect() end
             releaseConn = UserInputService.InputEnded:Connect(function(input)
                 if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
                 local bound = api.Get and api.Get()
                 if bound and input.KeyCode == bound then
-                    if _G.RivalsCHT_Aimbot then _G.RivalsCHT_Aimbot.ForceActive = false end
+                    if Aimbot then Aimbot.ForceActive = false end
                     local leftHeld = false
                     if UserInputService.IsMouseButtonPressed then
                         leftHeld = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
                     end
-                    if not leftHeld then if _G.RivalsCHT_Aimbot then _G.RivalsCHT_Aimbot.Stop() end end
+                    if not leftHeld then if Aimbot then Aimbot.Stop() end end
                     if releaseConn and releaseConn.Disconnect then releaseConn:Disconnect() end
                     releaseConn = nil
                 end
@@ -1985,9 +1948,9 @@ do
         RegisterUnload(function()
             if releaseConn and releaseConn.Disconnect then releaseConn:Disconnect() end
             releaseConn = nil
-            if type(_G) == "table" and _G.RivalsCHT_Aimbot then
-                _G.RivalsCHT_Aimbot.ForceActive = false
-                if type(_G.RivalsCHT_Aimbot.Stop) == "function" then _G.RivalsCHT_Aimbot.Stop() end
+            if Aimbot then
+                Aimbot.ForceActive = false
+                if type(Aimbot.Stop) == "function" then Aimbot.Stop() end
             end
             api.OnActivate = nil
             api.OnBind = nil
@@ -2128,8 +2091,8 @@ do
                 end
 
                 local isTeammate = false
-                if _G and _G.RivalsCHT_TeamCheck and type(_G.RivalsCHT_TeamCheck.IsTeammate) == "function" then
-                    pcall(function() isTeammate = _G.RivalsCHT_TeamCheck.IsTeammate(player) end)
+                if TeamCheck and type(TeamCheck.IsTeammate) == "function" then
+                    pcall(function() isTeammate = TeamCheck.IsTeammate(player) end)
                 end
                 if isTeammate then
                     continue
@@ -2255,7 +2218,7 @@ do
     end
 
     pcall(function()
-        if type(_G) == "table" and UI then
+        if UI then
             UI.ShowEnemyWeapons = UI.ShowEnemyWeapons or {}
             UI.ShowEnemyWeapons.GetEnemyHeldWeapon = GetEnemyHeldWeapon
             UI.ShowEnemyWeapons.GetAllEnemyHeldWeapons = GetAllEnemyHeldWeapons
@@ -2448,7 +2411,7 @@ do
         api.Set(GetConfig("combat.sixthSense", false))
     end
 
-    if type(_G) == "table" and UI and type(UI.RegisterUnload) == "function" then
+    if UI and type(UI.RegisterUnload) == "function" then
         UI.RegisterUnload(disable)
     else
         RegisterUnload(disable)
@@ -2458,7 +2421,7 @@ end
 -- ** Katana Detection
 
 do
-    local api = (_G and UI and UI.ShowEnemyWeapons) or nil
+    local api = (UI and UI.ShowEnemyWeapons) or nil
     local katanaConn = nil
     local katanaExpiry = 0
     local KATANA_DIST = 150
@@ -2474,9 +2437,9 @@ do
     end
 
     local function showKatanaMessage()
-        if type(_G) == "table" and _G.RivalsTopLabel and type(_G.RivalsTopLabel.New) == "function" then
+        if UI.TopLabel and type(UI.TopLabel.New) == "function" then
             if not katanaLabelApi then
-                katanaLabelApi = _G.RivalsTopLabel.New("Enemy is holding Katana!", {TextSize = 18})
+                katanaLabelApi = UI.TopLabel.New("Enemy is holding Katana!", {TextSize = 18})
                 if katanaLabelApi.SetColor3 and COLORS and COLORS.accent then
                     katanaLabelApi:SetColor3(COLORS.accent)
                 end
@@ -2511,8 +2474,8 @@ do
         for _, pl in ipairs(Players:GetPlayers()) do
             if pl ~= lp then
                 local isTeam = false
-                if _G and _G.RivalsCHT_TeamCheck and type(_G.RivalsCHT_TeamCheck.IsTeammate) == "function" then
-                    pcall(function() isTeam = _G.RivalsCHT_TeamCheck.IsTeammate(pl) end)
+                if TeamCheck and type(TeamCheck.IsTeammate) == "function" then
+                    pcall(function() isTeam = TeamCheck.IsTeammate(pl) end)
                 end
                 if isTeam then continue end
 
@@ -2568,7 +2531,7 @@ do
         removeKatanaDraw()
     end
 
-    if type(_G) == "table" and UI and type(UI.RegisterUnload) == "function" then
+    if UI and type(UI.RegisterUnload) == "function" then
         UI.RegisterUnload(cleanupKatana)
     else
         RegisterUnload(cleanupKatana)
@@ -2914,7 +2877,7 @@ do
 
     local function isHoldingKatana(playerOrNil)
         if not playerOrNil then return false end
-        if type(_G) == "table" and UI and UI.ShowEnemyWeapons and type(UI.ShowEnemyWeapons.GetEnemyHeldWeapon) == "function" then
+        if UI and UI.ShowEnemyWeapons and type(UI.ShowEnemyWeapons.GetEnemyHeldWeapon) == "function" then
             local ok, norm, raw = pcall(function() return UI.ShowEnemyWeapons.GetEnemyHeldWeapon(playerOrNil) end)
             if ok and (type(norm) == "string" or type(raw) == "string") then
                 local sraw = (type(raw) == "string") and string.lower(raw) or ""
@@ -2930,7 +2893,7 @@ do
 
     local function isHoldingRiotShield(playerOrNil)
         if not playerOrNil or playerOrNil == Players.LocalPlayer then
-            if type(_G) == "table" and UI and UI.ShowEnemyWeapons and type(UI.ShowEnemyWeapons.GetLocalPlayerHeldWeapon) == "function" then
+            if UI and UI.ShowEnemyWeapons and type(UI.ShowEnemyWeapons.GetLocalPlayerHeldWeapon) == "function" then
                 local ok, norm, raw = pcall(function() return UI.ShowEnemyWeapons.GetLocalPlayerHeldWeapon() end)
                 if ok then
                     local sraw = (type(raw) == "string") and string.lower(raw) or ""
@@ -2941,7 +2904,7 @@ do
                 end
             end
         else
-            if type(_G) == "table" and UI and UI.ShowEnemyWeapons and type(UI.ShowEnemyWeapons.GetEnemyHeldWeapon) == "function" then
+            if UI and UI.ShowEnemyWeapons and type(UI.ShowEnemyWeapons.GetEnemyHeldWeapon) == "function" then
                 local ok, norm, raw = pcall(function() return UI.ShowEnemyWeapons.GetEnemyHeldWeapon(playerOrNil) end)
                 if ok then
                     local sraw = (type(raw) == "string") and string.lower(raw) or ""
@@ -2976,7 +2939,7 @@ do
     end
 
     local function isHoldingSniper()
-        if type(_G) == "table" and UI and UI.ShowEnemyWeapons and type(UI.ShowEnemyWeapons.GetLocalPlayerHeldWeapon) == "function" then
+        if UI and UI.ShowEnemyWeapons and type(UI.ShowEnemyWeapons.GetLocalPlayerHeldWeapon) == "function" then
             local ok, norm, raw = pcall(function() return UI.ShowEnemyWeapons.GetLocalPlayerHeldWeapon() end)
             if ok and norm and string.find(string.lower(norm), "sniper") then
                 return true
@@ -3003,9 +2966,9 @@ do
             if firing then
                 mouse1release()
                 firing = false
-                if _G and _G.RivalsCHT_Aimbot then
-                    _G.RivalsCHT_Aimbot.ForceActive = false
-                    _G.RivalsCHT_Aimbot.Stop()
+                if Aimbot then
+                    Aimbot.ForceActive = false
+                    Aimbot.Stop()
                 end
             end
             if debugLabel then debugLabel.Set("AutoShoot: OFF (disabled)") end
@@ -3020,14 +2983,14 @@ do
             for _, pl in ipairs(Players:GetPlayers()) do
                 if pl ~= Players.LocalPlayer then
                     local isTeam = false
-                    if _G and _G.RivalsCHT_TeamCheck and type(_G.RivalsCHT_TeamCheck.IsTeammate) == "function" then
-                        isTeam = _G.RivalsCHT_TeamCheck.IsTeammate(pl)
+                    if TeamCheck and type(TeamCheck.IsTeammate) == "function" then
+                        isTeam = TeamCheck.IsTeammate(pl)
                     end
                     if isTeam then continue end
 
                     local char = pl.Character
                     if not char then continue end
-                    local okAlive, aliveRes = pcall(function() return _G.RivalsCHT_Aimbot.IsAlive(char) end)
+                    local okAlive, aliveRes = pcall(function() return Aimbot.IsAlive(char) end)
                     if not okAlive or not aliveRes then continue end
 
                     local headInst = char:FindFirstChild("Head") or char:FindFirstChild("UpperTorso") or char:FindFirstChild("HumanoidRootPart")
@@ -3052,37 +3015,37 @@ do
 
         if not found then
             local persistentEnabled = GetConfig("combat.persistentAimbot", false)
-            if persistentEnabled and _G and _G.RivalsCHT_Aimbot and type(_G.RivalsCHT_Aimbot.GetPersistentTarget) == "function" then
-                local pt = _G.RivalsCHT_Aimbot.GetPersistentTarget()
+            if persistentEnabled and Aimbot and type(Aimbot.GetPersistentTarget) == "function" then
+                local pt = Aimbot.GetPersistentTarget()
                 if pt and pt.model and pt.model.Parent then
                     local headInst = pt.model:FindFirstChild("Head") or pt.model:FindFirstChild("UpperTorso") or pt.model:FindFirstChild("HumanoidRootPart")
                     if headInst and headInst.Position then
                         local pl = pt.player or Players:GetPlayerFromCharacter(pt.model)
                         local isTeam = false
-                        if pl and _G and _G.RivalsCHT_TeamCheck and type(_G.RivalsCHT_TeamCheck.IsTeammate) == "function" then
-                            isTeam = _G.RivalsCHT_TeamCheck.IsTeammate(pl)
+                        if pl and TeamCheck and type(TeamCheck.IsTeammate) == "function" then
+                            isTeam = TeamCheck.IsTeammate(pl)
                         end
                         if not isTeam then
                             local isVis = isVisibleToCamera(headInst)
                             if isVis then
                                 found = {player = pl, head = headInst}
                                 debugMsg = "AutoShoot: PERSISTENT TARGET LOCKED (out of FOV)"
-                                if persistentEnabled and _G and _G.RivalsCHT_Aimbot and not persistentEngaged then
+                                if persistentEnabled and Aimbot and not persistentEngaged then
                                     persistentEngaged = true
-                                    if type(_G.RivalsCHT_Aimbot.SetPersistentTarget) == "function" then
-                                        _G.RivalsCHT_Aimbot.SetPersistentTarget(headInst.Parent)
+                                    if type(Aimbot.SetPersistentTarget) == "function" then
+                                        Aimbot.SetPersistentTarget(headInst.Parent)
                                     end
-                                    if type(_G.RivalsCHT_Aimbot.Trigger) == "function" then
-                                        _G.RivalsCHT_Aimbot.Trigger()
+                                    if type(Aimbot.Trigger) == "function" then
+                                        Aimbot.Trigger()
                                     end
                                 end
                             else
                                 if firing then
                                     mouse1release()
                                     firing = false
-                                    if _G and _G.RivalsCHT_Aimbot then
-                                        _G.RivalsCHT_Aimbot.ForceActive = false
-                                        _G.RivalsCHT_Aimbot.Stop()
+                                    if Aimbot then
+                                        Aimbot.ForceActive = false
+                                        Aimbot.Stop()
                                     end
                                 end
                                 debugMsg = "AutoShoot: Persistent target blocked by geometry"
@@ -3107,7 +3070,7 @@ do
 
             local holdingSpray = false
             pcall(function()
-                if type(_G) == "table" and UI and UI.ShowEnemyWeapons and type(UI.ShowEnemyWeapons.GetLocalPlayerHeldWeapon) == "function" then
+                if UI and UI.ShowEnemyWeapons and type(UI.ShowEnemyWeapons.GetLocalPlayerHeldWeapon) == "function" then
                     local ok, norm, raw = pcall(function() return UI.ShowEnemyWeapons.GetLocalPlayerHeldWeapon() end)
                     if ok and norm and string.find(string.lower(norm), "spray") then
                         holdingSpray = true
@@ -3129,16 +3092,16 @@ do
                 end
                 debugMsg = "AutoShoot: " .. reason .. " — Aim lock only: " .. (found.player and found.player.Name or "unknown")
                 -- ** now trigger aimlock
-                if _G and _G.RivalsCHT_Aimbot then
-                    if type(_G.RivalsCHT_Aimbot.SetPersistentTarget) == "function" then
-                        pcall(function() _G.RivalsCHT_Aimbot.SetPersistentTarget(found.head.Parent) end)
+                if Aimbot then
+                    if type(Aimbot.SetPersistentTarget) == "function" then
+                        pcall(function() Aimbot.SetPersistentTarget(found.head.Parent) end)
                         persistentEngaged = true
                     end
-                    if type(_G.RivalsCHT_Aimbot.Trigger) == "function" then
-                        pcall(_G.RivalsCHT_Aimbot.Trigger)
+                    if type(Aimbot.Trigger) == "function" then
+                        pcall(Aimbot.Trigger)
                     else
-                        _G.RivalsCHT_Aimbot.ForceActive = true
-                        pcall(function() _G.RivalsCHT_Aimbot.Start() end)
+                        Aimbot.ForceActive = true
+                        pcall(function() Aimbot.Start() end)
                     end
                 end
                 if firing then mouse1release(); firing = false end
@@ -3149,16 +3112,16 @@ do
                 pcall(function() holdingSniper = isHoldingSniper() end)
                 
                 if holdingSniper then
-                    if _G and _G.RivalsCHT_Aimbot then
-                        if type(_G.RivalsCHT_Aimbot.SetPersistentTarget) == "function" then
-                            pcall(function() _G.RivalsCHT_Aimbot.SetPersistentTarget(found.head.Parent) end)
+                    if Aimbot then
+                        if type(Aimbot.SetPersistentTarget) == "function" then
+                            pcall(function() Aimbot.SetPersistentTarget(found.head.Parent) end)
                             persistentEngaged = true
                         end
-                        if type(_G.RivalsCHT_Aimbot.Trigger) == "function" then
-                            pcall(_G.RivalsCHT_Aimbot.Trigger)
+                        if type(Aimbot.Trigger) == "function" then
+                            pcall(Aimbot.Trigger)
                         else
-                            _G.RivalsCHT_Aimbot.ForceActive = true
-                            _G.RivalsCHT_Aimbot.Start()
+                            Aimbot.ForceActive = true
+                            Aimbot.Start()
                         end
                     end
                     
@@ -3184,31 +3147,31 @@ do
                     if not firing then
                         firing = true
                         debugMsg = "AutoShoot: FIRING at " .. found.player.Name
-                        if _G and _G.RivalsCHT_Aimbot then
-                            if type(_G.RivalsCHT_Aimbot.SetPersistentTarget) == "function" then
-                                pcall(function() _G.RivalsCHT_Aimbot.SetPersistentTarget(found.head.Parent) end)
+                        if Aimbot then
+                            if type(Aimbot.SetPersistentTarget) == "function" then
+                                pcall(function() Aimbot.SetPersistentTarget(found.head.Parent) end)
                                 persistentEngaged = true
                             end
-                            if type(_G.RivalsCHT_Aimbot.Trigger) == "function" then
-                                pcall(_G.RivalsCHT_Aimbot.Trigger)
+                            if type(Aimbot.Trigger) == "function" then
+                                pcall(Aimbot.Trigger)
                             else
-                                _G.RivalsCHT_Aimbot.ForceActive = true
-                                _G.RivalsCHT_Aimbot.Start()
+                                Aimbot.ForceActive = true
+                                Aimbot.Start()
                             end
                         end
                         mouse1press()
                     else
                         debugMsg = "AutoShoot: Holding fire on " .. found.player.Name
-                        if _G and _G.RivalsCHT_Aimbot then
-                            if type(_G.RivalsCHT_Aimbot.SetPersistentTarget) == "function" then
-                                pcall(function() _G.RivalsCHT_Aimbot.SetPersistentTarget(found.head.Parent) end)
+                        if Aimbot then
+                            if type(Aimbot.SetPersistentTarget) == "function" then
+                                pcall(function() Aimbot.SetPersistentTarget(found.head.Parent) end)
                                 persistentEngaged = true
                             end
-                            if type(_G.RivalsCHT_Aimbot.Trigger) == "function" then
-                                pcall(_G.RivalsCHT_Aimbot.Trigger)
+                            if type(Aimbot.Trigger) == "function" then
+                                pcall(Aimbot.Trigger)
                             else
-                                _G.RivalsCHT_Aimbot.ForceActive = true
-                                _G.RivalsCHT_Aimbot.Start()
+                                Aimbot.ForceActive = true
+                                Aimbot.Start()
                             end
                         end
                     end
@@ -3219,11 +3182,11 @@ do
                 mouse1release()
                 firing = false
                 debugMsg = "AutoShoot: Released fire"
-                if _G and _G.RivalsCHT_Aimbot then
-                    _G.RivalsCHT_Aimbot.ForceActive = false
-                    _G.RivalsCHT_Aimbot.Stop()
-                    if type(_G.RivalsCHT_Aimbot.ClearPersistentTarget) == "function" then
-                        pcall(_G.RivalsCHT_Aimbot.ClearPersistentTarget)
+                if Aimbot then
+                    Aimbot.ForceActive = false
+                    Aimbot.Stop()
+                    if type(Aimbot.ClearPersistentTarget) == "function" then
+                        pcall(Aimbot.ClearPersistentTarget)
                     end
                 end
                 if persistentEngaged then
@@ -3231,11 +3194,11 @@ do
                 end
             else
                 debugMsg = "AutoShoot: Waiting for target"
-                if _G and _G.RivalsCHT_Aimbot then
-                    _G.RivalsCHT_Aimbot.ForceActive = false
-                    _G.RivalsCHT_Aimbot.Stop()
-                    if type(_G.RivalsCHT_Aimbot.ClearPersistentTarget) == "function" then
-                        pcall(_G.RivalsCHT_Aimbot.ClearPersistentTarget)
+                if Aimbot then
+                    Aimbot.ForceActive = false
+                    Aimbot.Stop()
+                    if type(Aimbot.ClearPersistentTarget) == "function" then
+                        pcall(Aimbot.ClearPersistentTarget)
                     end
                 end
                 if persistentEngaged then
@@ -3278,11 +3241,11 @@ do
             else
                 if autoConn then autoConn:Disconnect() autoConn = nil end
                 if firing then mouse1release() firing = false end
-                if _G and _G.RivalsCHT_Aimbot then
-                    _G.RivalsCHT_Aimbot.ForceActive = false
-                    pcall(function() _G.RivalsCHT_Aimbot.Stop() end)
-                    if type(_G.RivalsCHT_Aimbot.ClearPersistentTarget) == "function" then
-                        pcall(_G.RivalsCHT_Aimbot.ClearPersistentTarget)
+                if Aimbot then
+                    Aimbot.ForceActive = false
+                    pcall(function() Aimbot.Stop() end)
+                    if type(Aimbot.ClearPersistentTarget) == "function" then
+                        pcall(Aimbot.ClearPersistentTarget)
                     end
                 end
                 persistentEngaged = false
@@ -3471,13 +3434,13 @@ do
 
     local function isEnemyByTeamCheck(pl)
         if not pl or pl == LocalPlayer then return false end
-        if _G and _G.RivalsCHT_TeamCheck then
-            if type(_G.RivalsCHT_TeamCheck.IsEnemy) == "function" then
-                local ok, res = pcall(_G.RivalsCHT_TeamCheck.IsEnemy, pl)
+        if TeamCheck then
+            if type(TeamCheck.IsEnemy) == "function" then
+                local ok, res = pcall(TeamCheck.IsEnemy, pl)
                 if ok then return not not res end
                 return nil
-            elseif type(_G.RivalsCHT_TeamCheck.IsTeammate) == "function" then
-                local ok, isTeam = pcall(_G.RivalsCHT_TeamCheck.IsTeammate, pl)
+            elseif type(TeamCheck.IsTeammate) == "function" then
+                local ok, isTeam = pcall(TeamCheck.IsTeammate, pl)
                 if ok then return not not (not isTeam) end
                 return nil
             end
@@ -3551,7 +3514,7 @@ do
     local function isTargetHoldingKnife()
         if not stickTarget then return false end
         
-        if type(_G) == "table" and UI and UI.ShowEnemyWeapons and type(UI.ShowEnemyWeapons.GetEnemyHeldWeapon) == "function" then
+        if UI and UI.ShowEnemyWeapons and type(UI.ShowEnemyWeapons.GetEnemyHeldWeapon) == "function" then
             local ok, norm, raw = pcall(function() return UI.ShowEnemyWeapons.GetEnemyHeldWeapon(stickTarget) end)
             if ok and (type(norm) == "string" or type(raw) == "string") then
                 local sraw = (type(raw) == "string") and string.lower(raw) or ""
@@ -4877,8 +4840,8 @@ do
         local now = tick()
         if now - lastShow < SHOW_THROTTLE then return end
         lastShow = now
-        if type(_G) == "table" and _G.RivalsTopLabel and type(_G.RivalsTopLabel.New) == "function" then
-            local lbl = _G.RivalsTopLabel.New("You are flashbanged currently", {TextSize = 14})
+        if UI.TopLabel and type(UI.TopLabel.New) == "function" then
+            local lbl = UI.TopLabel.New("You are flashbanged currently", {TextSize = 14})
             task.delay(3.5, function()
                 if lbl then lbl:Destroy() end
             end)
@@ -5167,12 +5130,12 @@ do
     local function isEnemyByTeamCheck(pl)
         if not pl or pl == LocalPlayer then return false end
         local isEnemy = true
-        if _G and _G.RivalsCHT_TeamCheck then
-            if type(_G.RivalsCHT_TeamCheck.IsEnemy) == "function" then
-                local ok, res = pcall(_G.RivalsCHT_TeamCheck.IsEnemy, pl)
+        if TeamCheck then
+            if type(TeamCheck.IsEnemy) == "function" then
+                local ok, res = pcall(TeamCheck.IsEnemy, pl)
                 isEnemy = ok and not not res
-            elseif type(_G.RivalsCHT_TeamCheck.IsTeammate) == "function" then
-                local ok, isTeam = pcall(_G.RivalsCHT_TeamCheck.IsTeammate, pl)
+            elseif type(TeamCheck.IsTeammate) == "function" then
+                local ok, isTeam = pcall(TeamCheck.IsTeammate, pl)
                 isEnemy = not (ok and isTeam)
             end
         end

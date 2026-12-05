@@ -2680,7 +2680,7 @@ do
         return api
     end
 
-    _G.RivalsTopLabel = TopLabelManager
+    UI.TopLabel = TopLabelManager
 end
 
 
