@@ -14,20 +14,17 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local player = Players.LocalPlayer
 
 local ToggleAPI = UI.ToggleAPI
+local DropdownAPI = UI.DropdownAPI
 local SliderAPI = UI.SliderAPI
 local KeybindAPI = UI.KeybindAPI
 local ColorPickerAPI = UI.ColorPickerAPI
 local RegisterUnload = UI.RegisterUnload
-local RegisterThemed = UI.RegisterThemed
 local makeNotification = UI.makeNotification
 local makeDebugLabel = UI.makeDebugLabel
 local GetConfig = UI.GetConfig
 local SetConfig = UI.SetConfig
-local BindToggleToConfig = UI.BindToggleToConfig
 local COLORS = UI.COLORS
-local Config = UI.Config
 local gui, root = UI.gui, UI.root
-local closeBtn, helpBtn = UI.closeBtn, UI.helpBtn
 
 -- ** In-game weapons ** --
 
@@ -237,9 +234,10 @@ do
             inst.Adornee = char
             local fillColor = COLORS.accent
             do
-                local coltbl = GetConfig("visuals.playerChamsColor", nil)
-                if type(coltbl) == "table" and coltbl.r and coltbl.g and coltbl.b then
-                    fillColor = Color3.new(coltbl.r, coltbl.g, coltbl.b)
+                local cpApi = ColorPickerAPI[C.playerChamsColorPicker]
+                local c = cpApi and cpApi.Get and cpApi.Get()
+                if typeof(c) == "Color3" then
+                    fillColor = c
                 end
             end
             inst.FillColor = fillColor
@@ -300,16 +298,14 @@ do
 
     local api = ToggleAPI[C.playerChamsToggle]
     if api then
-        local prev = api.OnToggle
-        api.OnToggle = function(state)
-            if prev then pcall(prev, state) end
+        api.Subscribe(function(state)
             if state then
                 pcall(enableChams)
             else
                 pcall(disableChams)
             end
-        end
-        pcall(function() if api.Get and api.Get() then enableChams() end end)
+        end)
+        if api.Get() then pcall(enableChams) end
     end
 
     RegisterUnload(function()
@@ -326,32 +322,28 @@ end
 do
     local api = ColorPickerAPI[C.playerChamsColorPicker]
     if api then
-        do
-            local prev = api.OnChange
-            api.OnChange = function(c)
-                if prev then prev(c) end
-                for _, inst in ipairs(gui:GetChildren()) do
-                    if inst:IsA("Highlight") then
-                        if inst.Name == "Rivals_PlayerChams" then
-                            inst.FillColor = c
-                        elseif inst.Name == "Rivals_GlowChams" then
-                            inst.FillColor = c
-                            inst.OutlineColor = c
-                        end
+        api.Subscribe(function(c)
+            for _, inst in ipairs(gui:GetChildren()) do
+                if inst:IsA("Highlight") then
+                    if inst.Name == "Rivals_PlayerChams" then
+                        inst.FillColor = c
+                    elseif inst.Name == "Rivals_GlowChams" then
+                        inst.FillColor = c
+                        inst.OutlineColor = c
                     end
                 end
-                for _, p in ipairs(Players:GetPlayers()) do
-                    local ch = p.Character
-                    if ch then
-                        for _, d in ipairs(ch:GetDescendants()) do
-                            if d:IsA("PointLight") and d.Name == "Rivals_GlowLight" then
-                                d.Color = c
-                            end
+            end
+            for _, p in ipairs(Players:GetPlayers()) do
+                local ch = p.Character
+                if ch then
+                    for _, d in ipairs(ch:GetDescendants()) do
+                        if d:IsA("PointLight") and d.Name == "Rivals_GlowLight" then
+                            d.Color = c
                         end
                     end
                 end
             end
-        end
+        end)
     end
 end
 
@@ -366,8 +358,7 @@ do
         local boxes = {}
         local renderConn, playerAddedConn, playerRemovingConn
         local charConns = {}
-        local colorApi = nil
-        local colorApiPrev = nil
+        local colorUnsub = nil
 
         local Players = game:GetService("Players")
         local RunService = game:GetService("RunService")
@@ -377,21 +368,14 @@ do
         local PAD = 8
 
         local function getBoxColor()
-            local okE, eApi = pcall(function() return ColorPickerAPI[C.espBoxesColorPicker] end)
-            if okE and eApi and eApi.Get then
+            local eApi = ColorPickerAPI[C.espBoxesColorPicker]
+            if eApi and eApi.Get then
                 local c = eApi.Get()
                 if typeof(c) == "Color3" then return c end
             end
-            local tbl = GetConfig("visuals.espBoxesColor", nil)
-            if typeof(tbl) == "Color3" then
-                return tbl
-            end
-            if type(tbl) == "table" and tbl.r and tbl.g and tbl.b then
-                return Color3.new(tbl.r, tbl.g, tbl.b)
-            end
-            local ok, api = pcall(function() return ColorPickerAPI[C.playerChamsColorPicker] end)
-            if ok and api and api.Get then
-                local c = api.Get()
+            local pApi = ColorPickerAPI[C.playerChamsColorPicker]
+            if pApi and pApi.Get then
+                local c = pApi.Get()
                 if typeof(c) == "Color3" then return c end
             end
             return COLORS.accent
@@ -537,16 +521,13 @@ do
                 if charConns[p] then pcall(function() charConns[p]:Disconnect() end) charConns[p] = nil end
                 removeBoxForPlayer(p)
             end)
-            pcall(function()
-                colorApi = ColorPickerAPI[C.espBoxesColorPicker] or ColorPickerAPI[C.playerChamsColorPicker]
-                if colorApi then
-                    colorApiPrev = colorApi.OnChange
-                    colorApi.OnChange = function(c)
-                        if colorApiPrev then pcall(colorApiPrev, c) end
-                        for _, b in pairs(boxes) do pcall(function() b.Color = c end) end
-                    end
-                end
-            end)
+            local cApi = ColorPickerAPI[C.espBoxesColorPicker] or ColorPickerAPI[C.playerChamsColorPicker]
+            if cApi and cApi.Subscribe then
+                if colorUnsub then colorUnsub() end
+                colorUnsub = cApi.Subscribe(function(c)
+                    for _, b in pairs(boxes) do pcall(function() b.Color = c end) end
+                end)
+            end
             if not renderConn then renderConn = RunService.RenderStepped:Connect(updateBoxes) end
         end
 
@@ -556,23 +537,15 @@ do
             if playerRemovingConn then pcall(function() playerRemovingConn:Disconnect() end) playerRemovingConn = nil end
             for p,_ in pairs(charConns) do pcall(function() charConns[p]:Disconnect() end) charConns[p] = nil end
             for p,_ in pairs(boxes) do removeBoxForPlayer(p) end
-            pcall(function()
-                if colorApi and colorApi.OnChange then
-                    colorApi.OnChange = colorApiPrev
-                end
-                colorApi = nil
-                colorApiPrev = nil
-            end)
+            if colorUnsub then colorUnsub(); colorUnsub = nil end
         end
 
         local api = ToggleAPI[C.espBoxesToggle]
         if api then
-            local prev = api.OnToggle
-            api.OnToggle = function(state)
-                if prev then pcall(prev, state) end
+            api.Subscribe(function(state)
                 if state then pcall(enableBoxes) else pcall(disableBoxes) end
-            end
-            pcall(function() if api.Get and api.Get() then enableBoxes() end end)
+            end)
+            if api.Get() then pcall(enableBoxes) end
         end
 
         RegisterUnload(function()
@@ -592,9 +565,10 @@ do
     local playerAddedConn, playerRemovingConn
 
     local function getSavedColor()
-        local coltbl = GetConfig("visuals.playerChamsColor", nil)
-        if type(coltbl) == "table" and coltbl.r and coltbl.g and coltbl.b then
-            return Color3.new(coltbl.r, coltbl.g, coltbl.b)
+        local cpApi = ColorPickerAPI[C.playerChamsColorPicker]
+        local c = cpApi and cpApi.Get and cpApi.Get()
+        if typeof(c) == "Color3" then
+            return c
         end
         return COLORS.accent
     end
@@ -673,8 +647,8 @@ do
     end
 
     local function enableGlow()
-        disableGlow = disableGlow 
-        local intensity = GetConfig("visuals.glowChamsIntensity", 50)
+        local sApi = SliderAPI[C.glowIntensitySlider]
+        local intensity = (sApi and sApi.Get and sApi.Get()) or 50
         playerAddedConn = Players.PlayerAdded:Connect(function(p) addGlowToPlayer(p, intensity) end)
         playerRemovingConn = Players.PlayerRemoving:Connect(function(p) removeGlowFromPlayer(p) end)
         for _,p in ipairs(Players:GetPlayers()) do
@@ -702,44 +676,38 @@ do
         end
     end
 
-    local initialIntensity = GetConfig("visuals.glowChamsIntensity", 50)
     local sliderApi = SliderAPI[C.glowIntensitySlider]
     if sliderApi then
-        sliderApi.OnChange = function(v)
-            SetConfig("visuals.glowChamsIntensity", v)
+        sliderApi.Subscribe(function(v)
             pcall(function()
                 for _,data in pairs(glow) do
-                            if data and type(data) == "table" then
-                                local t = math.clamp(1 - v / 100, 0, 1)
-                                if data.hl and data.hl.IsA and data.hl:IsA("Highlight") then
-                                    data.hl.FillTransparency = t * 0.6
-                                    data.hl.OutlineTransparency = t * 0.35
-                                end
-                                if data.lights and type(data.lights) == "table" then
-                                    for _,l in ipairs(data.lights) do
-                                        if l and l.IsA and l:IsA("PointLight") then
-                                            l.Range = 6 + v / 100 * 24
-                                            l.Brightness = 1 + v / 100 * 4
-                                        end
-                                    end
+                    if data and type(data) == "table" then
+                        local t = math.clamp(1 - v / 100, 0, 1)
+                        if data.hl and data.hl.IsA and data.hl:IsA("Highlight") then
+                            data.hl.FillTransparency = t * 0.6
+                            data.hl.OutlineTransparency = t * 0.35
+                        end
+                        if data.lights and type(data.lights) == "table" then
+                            for _,l in ipairs(data.lights) do
+                                if l and l.IsA and l:IsA("PointLight") then
+                                    l.Range = 6 + v / 100 * 24
+                                    l.Brightness = 1 + v / 100 * 4
                                 end
                             end
                         end
+                    end
+                end
             end)
-        end
-        pcall(function() sliderApi.Set(initialIntensity) end)
+        end)
     end
 
-    BindToggleToConfig(C.glowChamsToggle, "visuals.glowChams", false)
     do
         local api = ToggleAPI[C.glowChamsToggle]
         if api then
-            local prev = api.OnToggle
-            api.OnToggle = function(state)
-                if prev then pcall(prev, state) end
+            api.Subscribe(function(state)
                 if state then pcall(enableGlow) else pcall(disableGlow) end
-            end
-            pcall(function() if api.Get and api.Get() then enableGlow() end end)
+            end)
+            if api.Get() then pcall(enableGlow) end
         end
     end
 
@@ -753,70 +721,37 @@ end
 
 -- ** Close/Open GUI on Keybind logic Starts Here **
 
-            do
-                local KEY_CONFIG = "settings.closeOpenGuiKey"
-                local keyApi = KeybindAPI[C.closeOpenGuiKeybind]
-
-                pcall(function()
-                    local saved = GetConfig(KEY_CONFIG, "Insert")
-                    if keyApi and type(saved) == "string" and Enum.KeyCode[saved] then
-                        pcall(function() keyApi.Set(Enum.KeyCode[saved]) end)
-                    end
-                end)
-
-                if keyApi then
-                    keyApi.OnBind = function(k)
-                        local name = nil
-                        if typeof(k) == "EnumItem" then
-                            name = k.Name
-                        elseif type(k) == "string" then
-                            name = tostring(k)
-                        end
-                        if name then SetConfig(KEY_CONFIG, name) end
-                    end
-                end
-
-                if keyApi then
-                    keyApi.OnActivate = function()
-                        if keyApi.IsDisabled and keyApi.IsDisabled() then return end
-                        pcall(function()
-                            if root and root.Parent then
-                                root.Visible = not root.Visible
-                            end
-                        end)
-                    end
-                    RegisterUnload(function()
-                        if keyApi then keyApi.OnActivate = nil end
-                    end)
-                end
+do
+    local keyApi = KeybindAPI[C.closeOpenGuiKeybind]
+    if keyApi then
+        keyApi.OnActivate = function()
+            if keyApi.IsDisabled and keyApi.IsDisabled() then return end
+            if root and root.Parent then
+                root.Visible = not root.Visible
             end
-
-
+        end
+        RegisterUnload(function()
+            keyApi.OnActivate = nil
+        end)
+    end
+end
 
 -- ** Close/Open GUI on Keybind logic Ends Here **
 
 ---------------------------------------------------------------------------
 
-
 -- ** Show GUI on Load logic Starts Here **
 do
-    local KEY = "settings.showGuiOnLoad"
     local api = ToggleAPI[C.showGuiOnLoadToggle]
-
-    -- ** apply save config on load
-    pcall(function()
-        local show = GetConfig(KEY, true)
-        if root and root.Parent then root.Visible = not not show end
-    end)
-
-    -- ** bind toggle to config and runtime
     if api then
-        local prev = api.OnToggle
-        api.OnToggle = function(state)
-            if prev then pcall(prev, state) end
-            pcall(function() if root and root.Parent then root.Visible = not not state end end)
+        if root and root.Parent then
+            root.Visible = api.Get()
         end
-        pcall(function() if api.Get and api.Get() then root.Visible = true else root.Visible = false end end)
+        api.Subscribe(function(state)
+            if root and root.Parent then
+                root.Visible = not not state
+            end
+        end)
     end
 end
 
@@ -840,7 +775,6 @@ do
     local HEALTH_BAR_MIN_WIDTH = 60
     local HEALTH_BAR_MAX_WIDTH = 140
 
-    local KEY_CONFIG = "settings.showHealthKey"
 
     local function safeDisconnect(c)
         if c and c.Disconnect then
@@ -1107,39 +1041,23 @@ do
 
     local api = ToggleAPI[C.playerHealthToggle]
     if api then
-        local prev = api.OnToggle
-        api.OnToggle = function(state)
-            if prev then pcall(prev, state) end
+        api.Subscribe(function(state)
             if state then enableHealth() else disableHealth() end
-        end
-        if api.Get and api.Get() then
-            enableHealth()
-        end
+        end)
+        if api.Get() then enableHealth() end
     end
 
     local keyApi = KeybindAPI[C.showHealthKeybind]
     if keyApi then
-        local saved = GetConfig(KEY_CONFIG, "P")
-        if type(saved) == "string" and Enum.KeyCode[saved] then
-            keyApi.Set(Enum.KeyCode[saved])
-        end
-        
-        keyApi.OnBind = function(k)
-            local name = k.Name or tostring(k)
-            SetConfig(KEY_CONFIG, name)
-        end
-    end
-
-    if keyApi then
         keyApi.OnActivate = function()
             if keyApi.IsDisabled and keyApi.IsDisabled() then return end
             local tapi = ToggleAPI[C.playerHealthToggle]
-            if tapi and tapi.Get and tapi.Set then
+            if tapi then
                 tapi.Set(not tapi.Get())
             end
         end
         RegisterUnload(function()
-            if keyApi then keyApi.OnActivate = nil end
+            keyApi.OnActivate = nil
             disableHealth()
         end)
     else
@@ -1157,29 +1075,28 @@ end
 local Aimbot = {}
 
 do
-    local KEY_CONFIG = "combat.enableAimbotKey"
-    local fovMax = GetConfig("combat.aimbotFOV", 700) or 700
-    local leftDown, rightDown = false, false
+    local fovMax = SliderAPI[C.aimbotFOVSlider].Get()
+    local leftDown = false
     local inputConnBegin, inputConnEnd, fovDrawConn
 
-    local smoothingEnabled = false
-    local smoothingValue = GetConfig("combat.aimbotSmoothing", 1) or 1
+    local smoothingEnabled = ToggleAPI[C.useAimbotSmoothingToggle].Get()
+    local smoothingValue = SliderAPI[C.smoothingSlider].Get()
     local aimAccumX, aimAccumY = 0, 0
-    local teamCheckEnabled = GetConfig("combat.teamCheck", true) or true
-    local targetZone = GetConfig("combat.aimbotTargetZone", nil) or (C.initialZone or 1500)
-    local useTargetZone = GetConfig("combat.aimbotTargetZoneEnabled", false) or false
+    local teamCheckEnabled = ToggleAPI[C.teamCheckToggle].Get()
+    local targetZone = SliderAPI[C.aimbotTargetZoneSlider].Get()
+    local useTargetZone = ToggleAPI[C.aimnbotTargetZoneToggle].Get()
     teammateCache = teammateCache or {}
-    local aimHistory = {} 
-    local projSpeedLocal = (type(projSpeed) == "number" and projSpeed) or 900
-    local leadScaleLocal = (type(leadScale) == "number" and leadScale) or 1
-    local aimPredictionEnabled = GetConfig("combat.aimPrediction", false) or false
+    local aimHistory = {}
+    local projSpeedLocal = 900
+    local leadScaleLocal = 1
+    local aimPredictionEnabled = ToggleAPI[C.aimPredictionToggle].Get()
 
-    local t = ToggleAPI[C.aimbotToggle]
-    if t then
-        local p = t.OnToggle
-        t.OnToggle = function(s)
-            if type(p) == "function" then p(s) end
-            makeNotification(s and "Aimbot is ON" or "Aimbot is OFF", 3, nil, "AimbotToggle")
+    do
+        local t = ToggleAPI[C.aimbotToggle]
+        if t then
+            t.Subscribe(function(s)
+                makeNotification(s and "Aimbot is ON" or "Aimbot is OFF", 3, nil, "AimbotToggle")
+            end)
         end
     end
 
@@ -1210,32 +1127,18 @@ do
         end
     end
 
-    if GetConfig("combat.aimbotSmoothing", nil) == nil then SetConfig("combat.aimbotSmoothing", smoothingValue) end
-    if GetConfig("combat.aimbotFOV", nil) == nil then SetConfig("combat.aimbotFOV", fovMax) end
-    if GetConfig("combat.useAimbotSmoothing", nil) == nil then SetConfig("combat.useAimbotSmoothing", smoothingEnabled) end
-
     local function safeDisconnect(c)
         if c and c.Disconnect then pcall(function() c:Disconnect() end) end
     end
 
     local keyApi = KeybindAPI[C.enableAimbotKeybind]
-    pcall(function()
-        local saved = GetConfig(KEY_CONFIG, "V")
-        if keyApi and type(saved) == "string" and Enum.KeyCode[saved] then pcall(function() keyApi.Set(Enum.KeyCode[saved]) end) end
-    end)
     if keyApi then
-        keyApi.OnBind = function(k)
-            local name = nil
-            if typeof(k) == "EnumItem" then name = k.Name elseif type(k) == "string" then name = tostring(k) end
-            if name then SetConfig(KEY_CONFIG, name) end
-        end
-
-        keyApi.OnActivate = function(k)
+        keyApi.OnActivate = function()
             local t = ToggleAPI[C.aimbotToggle]
-            if t and t.Get and t.Set then t.Set(not t.Get()) end
+            if t then t.Set(not t.Get()) end
         end
         RegisterUnload(function()
-            if keyApi then keyApi.OnActivate = nil end
+            keyApi.OnActivate = nil
         end)
     end
 
@@ -1243,89 +1146,61 @@ do
         local tApi = ToggleAPI[C.useAimbotSmoothingToggle]
         local sApi = SliderAPI[C.smoothingSlider]
         if tApi then
-            smoothingEnabled = tApi.Get and tApi.Get() or false
-            local prev = tApi.OnToggle
-            tApi.OnToggle = function(state)
-                if prev then pcall(prev, state) end
+            tApi.Subscribe(function(state)
                 smoothingEnabled = not not state
-                SetConfig("combat.useAimbotSmoothing", smoothingEnabled)
-                pcall(function() if debugDelayLabel then debugDelayLabel.Show(debugModeEnabled and not smoothingEnabled) end end)
-            end
+                if debugDelayLabel then debugDelayLabel.Show(debugModeEnabled and not smoothingEnabled) end
+            end)
         end
         if sApi then
-            smoothingValue = sApi.Get and sApi.Get() or smoothingValue
-            sApi.OnChange = function(v)
+            sApi.Subscribe(function(v)
                 smoothingValue = tonumber(v) or smoothingValue
-                SetConfig("combat.aimbotSmoothing", smoothingValue)
-            end
-            pcall(function() sApi.Set(smoothingValue) end)
-            pcall(function() if debugDelayLabel then debugDelayLabel.Show(debugModeEnabled and not smoothingEnabled) end end)
+            end)
         end
     end
 
     do
         local tApi = ToggleAPI[C.teamCheckToggle]
         if tApi then
-            teamCheckEnabled = tApi.Get and tApi.Get() or teamCheckEnabled
-            local prev = tApi.OnToggle
-            tApi.OnToggle = function(state)
-                if prev then pcall(prev, state) end
+            tApi.Subscribe(function(state)
                 teamCheckEnabled = not not state
-                SetConfig("combat.teamCheck", teamCheckEnabled)
-                pcall(function()
-                    for k in pairs(teammateCache) do teammateCache[k] = nil end
-                end)
-            end
+                for k in pairs(teammateCache) do teammateCache[k] = nil end
+            end)
         end
     end
 
     do
         local tApi = ToggleAPI[C.aimPredictionToggle]
         if tApi then
-            aimPredictionEnabled = tApi.Get and tApi.Get() or aimPredictionEnabled
-            local prev = tApi.OnToggle
-            tApi.OnToggle = function(state)
-                if prev then pcall(prev, state) end
+            tApi.Subscribe(function(state)
                 aimPredictionEnabled = not not state
-                SetConfig("combat.aimPrediction", aimPredictionEnabled)
-            end
+            end)
         end
     end
 
     do
         local fApi = SliderAPI[C.aimbotFOVSlider]
         if fApi then
-            fovMax = fApi.Get and fApi.Get() or fovMax
-            fApi.OnChange = function(v)
+            fApi.Subscribe(function(v)
                 fovMax = tonumber(v) or fovMax
-                SetConfig("combat.aimbotFOV", fovMax)
-            end
-            pcall(function() fApi.Set(fovMax) end)
+            end)
         end
     end
 
     do
         local tzApi = SliderAPI[C.aimbotTargetZoneSlider]
         if tzApi then
-            targetZone = tzApi.Get and tonumber(tzApi.Get()) or targetZone
-            tzApi.OnChange = function(v)
+            tzApi.Subscribe(function(v)
                 targetZone = tonumber(v) or targetZone
-                SetConfig("combat.aimbotTargetZone", targetZone)
-            end
-            pcall(function() tzApi.Set(targetZone) end)
+            end)
         end
     end
 
     do
         local tApi = ToggleAPI[C.aimnbotTargetZoneToggle]
         if tApi then
-            useTargetZone = tApi.Get and tApi.Get() or useTargetZone
-            local prev = tApi.OnToggle
-            tApi.OnToggle = function(s)
-                if prev then pcall(prev, s) end
+            tApi.Subscribe(function(s)
                 useTargetZone = not not s
-                SetConfig("combat.aimbotTargetZoneEnabled", useTargetZone)
-            end
+            end)
         end
     end
 
@@ -1333,69 +1208,45 @@ do
     local drawEnabled = false
     do
         local dApi = ToggleAPI[C.drawFovCircleToggle]
-        if dApi then
-            drawEnabled = dApi.Get and dApi.Get() or false
-            local prev = dApi.OnToggle
-            dApi.OnToggle = function(s)
-                if prev then pcall(prev, s) end
-                drawEnabled = not not s
-                pcall(function()
-                    if drawEnabled then
-                        if not drawCircle and typeof(Drawing) == "table" and Drawing.new then
-                            drawCircle = Drawing.new("Circle")
-                            drawCircle.Color = Color3.fromRGB(255,255,255)
-                            drawCircle.Thickness = 1
-                            drawCircle.Filled = false
-                            drawCircle.Visible = true
-                        end
-                        if not fovDrawConn then
-                            fovDrawConn = RunService.RenderStepped:Connect(function()
-                                if not drawCircle then return end
-                                if not drawEnabled then
-                                    pcall(function() drawCircle.Visible = false end)
-                                    return
-                                end
-                                local cam = workspace.CurrentCamera
-                                if not cam then pcall(function() drawCircle.Visible = false end); return end
-                                local vs = cam.ViewportSize
-                                pcall(function()
-                                    drawCircle.Position = Vector2.new(vs.X * 0.5, vs.Y * 0.5)
-                                    drawCircle.Radius = fovMax
-                                    drawCircle.Visible = true
-                                end)
-                            end)
-                        end
-                    else
-                        if fovDrawConn then pcall(function() fovDrawConn:Disconnect() end) fovDrawConn = nil end
-                        if drawCircle and drawCircle.Remove then pcall(function() drawCircle:Remove() end) end
-                        drawCircle = nil
+        local function applyDrawState(s)
+            drawEnabled = not not s
+            pcall(function()
+                if drawEnabled then
+                    if not drawCircle and typeof(Drawing) == "table" and Drawing.new then
+                        drawCircle = Drawing.new("Circle")
+                        drawCircle.Color = Color3.fromRGB(255,255,255)
+                        drawCircle.Thickness = 1
+                        drawCircle.Filled = false
+                        drawCircle.Visible = true
                     end
-                end)
-            end
-        end
-        pcall(function()
-            if drawEnabled and not drawCircle and typeof(Drawing) == "table" and Drawing.new then
-                drawCircle = Drawing.new("Circle")
-                drawCircle.Color = Color3.fromRGB(255,255,255)
-                drawCircle.Thickness = 1
-                drawCircle.Filled = false
-                drawCircle.Visible = true
-                if not fovDrawConn then
-                    fovDrawConn = RunService.RenderStepped:Connect(function()
-                        if not drawCircle then return end
-                        if not drawEnabled then pcall(function() drawCircle.Visible = false end); return end
-                        local cam = workspace.CurrentCamera
-                        if not cam then pcall(function() drawCircle.Visible = false end); return end
-                        local vs = cam.ViewportSize
-                        pcall(function()
-                            drawCircle.Position = Vector2.new(vs.X * 0.5, vs.Y * 0.5)
-                            drawCircle.Radius = fovMax
-                            drawCircle.Visible = true
+                    if not fovDrawConn then
+                        fovDrawConn = RunService.RenderStepped:Connect(function()
+                            if not drawCircle then return end
+                            if not drawEnabled then
+                                pcall(function() drawCircle.Visible = false end)
+                                return
+                            end
+                            local cam = workspace.CurrentCamera
+                            if not cam then pcall(function() drawCircle.Visible = false end); return end
+                            local vs = cam.ViewportSize
+                            pcall(function()
+                                drawCircle.Position = Vector2.new(vs.X * 0.5, vs.Y * 0.5)
+                                drawCircle.Radius = fovMax
+                                drawCircle.Visible = true
+                            end)
                         end)
-                    end)
+                    end
+                else
+                    if fovDrawConn then pcall(function() fovDrawConn:Disconnect() end) fovDrawConn = nil end
+                    if drawCircle and drawCircle.Remove then pcall(function() drawCircle:Remove() end) end
+                    drawCircle = nil
                 end
-            end
-        end)
+            end)
+        end
+        if dApi then
+            applyDrawState(dApi.Get())
+            dApi.Subscribe(applyDrawState)
+        end
     end
 
     local AIMBOT_BIND_NAME = "YourDesire_Aimbot"
@@ -1471,7 +1322,7 @@ do
             return
         end
 
-        -- Fallback to mousemoverel only if CameraController is unavailable
+        -- use mousemoverel if CameraController path doesn't work, at the cost that there might be delay when aimbot moves mouse
         local okP, p = pcall(function() return cam:WorldToViewportPoint(targetPos) end)
         if not okP or not p then return end
         local mousePos = UserInputService:GetMouseLocation()
@@ -1509,7 +1360,7 @@ do
         local vs = cam.ViewportSize
         local cx, cy = vs.X * 0.5, vs.Y * 0.5
         local origin = cam.CFrame.Position
-        local tz = tonumber(targetZone) or (C.initialZone or 900)
+        local tz = tonumber(targetZone) or 900
         local best, bestDist = nil, math.huge
         for _, pl in ipairs(Players:GetPlayers()) do
             if pl ~= Players.LocalPlayer then
@@ -1545,24 +1396,20 @@ do
         return best, bestDist
     end
 
-    local debugModeEnabled = GetConfig("settings.debugMode", false) or false
-    local debugTrackerLabel, debugDelayLabel = nil, nil
-    local aimbotInfoLabel = nil
+    local debugModeEnabled = ToggleAPI[C.debugModeToggle].Get()
+    local debugTrackerLabel, debugDelayLabel, aimbotInfoLabel
     do
         debugTrackerLabel = makeDebugLabel("")
         debugDelayLabel = makeDebugLabel("")
         aimbotInfoLabel = makeDebugLabel("")
         local tApi = ToggleAPI[C.debugModeToggle]
         if tApi then
-            debugModeEnabled = tApi.Get and tApi.Get() or debugModeEnabled
-            local prev = tApi.OnToggle
-            tApi.OnToggle = function(s)
-                if prev then pcall(prev, s) end
+            tApi.Subscribe(function(s)
                 debugModeEnabled = not not s
                 if debugTrackerLabel then debugTrackerLabel.Show(debugModeEnabled) end
                 if debugDelayLabel then debugDelayLabel.Show(debugModeEnabled and not smoothingEnabled) end
                 if aimbotInfoLabel then aimbotInfoLabel.Show(debugModeEnabled) end
-            end
+            end)
         end
         if debugTrackerLabel then debugTrackerLabel.Show(debugModeEnabled) end
         if debugDelayLabel then debugDelayLabel.Show(debugModeEnabled and not smoothingEnabled) end
@@ -1719,7 +1566,6 @@ do
             startLoop()
         end
         if input.UserInputType == Enum.UserInputType.Keyboard then
-            -- handled by KeybindAPI OnActivate; no direct compare here
         end
     end)
 
@@ -1818,16 +1664,14 @@ end
 
 -- ** Target Behind Walls Logic Starts Here ** 
 
-targetBehindWallsEnabled = false
+local targetBehindWallsEnabled = false
 do
-    local ok, tApi = pcall(function() return ToggleAPI[C.targetBehindWallsToggle] end)
-    if ok and tApi then
-        pcall(function() targetBehindWallsEnabled = tApi.Get and tApi.Get() or false end)
-        local prev = tApi.OnToggle
-        tApi.OnToggle = function(state)
-            if prev then pcall(prev, state) end
+    local tApi = ToggleAPI[C.targetBehindWallsToggle]
+    if tApi then
+        targetBehindWallsEnabled = tApi.Get()
+        tApi.Subscribe(function(state)
             targetBehindWallsEnabled = not not state
-        end
+        end)
     end
 end
 
@@ -1838,19 +1682,8 @@ end
 
 -- ** Aim Lock Keybind Logic Starts Here ** --
 do
-    local KEY_CONFIG = "combat.aimLockKey"
-
     local api = KeybindAPI[C.aimLockKeybind]
     if api then
-        local saved = GetConfig(KEY_CONFIG, "Q")
-        if type(saved) == "string" and Enum.KeyCode[saved] and api.Set then api.Set(Enum.KeyCode[saved]) end
-
-        api.OnBind = function(k)
-            local name = nil
-            if typeof(k) == "EnumItem" then name = k.Name elseif type(k) == "string" then name = tostring(k) end
-            if name then SetConfig(KEY_CONFIG, name) end
-        end
-
         local releaseConn
         api.OnActivate = function()
             if api.IsDisabled and api.IsDisabled() then return end
@@ -1864,11 +1697,8 @@ do
                 local bound = api.Get and api.Get()
                 if bound and input.KeyCode == bound then
                     if Aimbot then Aimbot.ForceActive = false end
-                    local leftHeld = false
-                    if UserInputService.IsMouseButtonPressed then
-                        leftHeld = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
-                    end
-                    if not leftHeld then if Aimbot then Aimbot.Stop() end end
+                    local leftHeld = UserInputService.IsMouseButtonPressed and UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) or false
+                    if not leftHeld and Aimbot then Aimbot.Stop() end
                     if releaseConn and releaseConn.Disconnect then releaseConn:Disconnect() end
                     releaseConn = nil
                 end
@@ -1883,10 +1713,8 @@ do
                 if type(Aimbot.Stop) == "function" then Aimbot.Stop() end
             end
             api.OnActivate = nil
-            api.OnBind = nil
         end)
     end
-
 end
 -- ** Aim Lock Keybind Logic Ends Here ** --
 
@@ -2056,7 +1884,7 @@ do
         
         local updateConnection = RunService.Heartbeat:Connect(updateWeaponDisplay)
         
-        UI.RegisterUnload(function()
+        RegisterUnload(function()
             isEnabled = false
             labelContainer.Visible = false
             updateConnection:Disconnect()
@@ -2088,16 +1916,10 @@ do
         end
     end
     
-    local initialEnabled = GetConfig("visuals.showEnemyWeapons", false)
-    onToggleChanged(initialEnabled)
-    
     local toggleAPI = ToggleAPI[C.showEnemyWeaponsToggle]
     if toggleAPI then
-        local prev = toggleAPI.OnToggle
-        toggleAPI.OnToggle = function(state)
-            if prev then pcall(prev, state) end
-            onToggleChanged(state)
-        end
+        onToggleChanged(toggleAPI.Get())
+        toggleAPI.Subscribe(onToggleChanged)
     end
 
     local function GetEnemyHeldWeapon(playerOrName)
@@ -2338,29 +2160,22 @@ do
         labelCount = 0
     end
 
-    if GetConfig("combat.sixthSense", false) then enable() end
-
-    local api = ToggleAPI and ToggleAPI[C.sixthSenseToggle]
+    local api = ToggleAPI[C.sixthSenseToggle]
     if api then
-        local prev = api.OnToggle
-        api.OnToggle = function(state)
-            if prev then prev(state) end
+        if api.Get() then enable() end
+        api.Subscribe(function(state)
             if state then enable() else disable() end
-        end
-        api.Set(GetConfig("combat.sixthSense", false))
+        end)
     end
 
-    if UI and type(UI.RegisterUnload) == "function" then
-        UI.RegisterUnload(disable)
-    else
-        RegisterUnload(disable)
-    end
+    RegisterUnload(disable)
 end
 
 -- ** Katana Detection
 
 do
-    local api = (UI and UI.ShowEnemyWeapons) or nil
+    local api = UI.ShowEnemyWeapons
+    local sixthApi = ToggleAPI[C.sixthSenseToggle]
     local katanaConn = nil
     local katanaExpiry = 0
     local KATANA_DIST = 150
@@ -2397,7 +2212,7 @@ do
     end
 
     local function detectKatana()
-        if not GetConfig("combat.sixthSense", false) then
+        if not (sixthApi and sixthApi.Get()) then
             removeKatanaDraw()
             return
         end
@@ -2418,27 +2233,7 @@ do
                 end
                 if isTeam then continue end
 
-                local norm, raw, vm
-                if api and type(api.GetEnemyHeldWeapon) == "function" then
-                    norm, raw, vm = api.GetEnemyHeldWeapon(pl)
-                else
-                    for _, m in ipairs((workspace:FindFirstChild("ViewModels") or {}):GetChildren()) do
-                        if m:IsA("Model") then
-                            local pn = string.split(m.Name, " - ")[1]
-                            if pn == pl.Name then
-                                raw = (function()
-                                    local parts = string.split(m.Name, " - ")
-                                    if #parts >= 3 then return parts[3] elseif #parts >= 2 then return parts[2] end
-                                    return m.Name
-                                end)()
-                                norm = raw
-                                vm = m
-                                break
-                            end
-                        end
-                    end
-                end
-
+                local norm, raw = api.GetEnemyHeldWeapon(pl)
                 if raw and (string.find(string.lower(raw), "katana") or (norm and string.find(string.lower(tostring(norm)), "katana"))) then
                     local ch = pl.Character
                     if ch and ch.Parent then
@@ -2465,270 +2260,14 @@ do
 
     katanaConn = RunService.Heartbeat:Connect(detectKatana)
 
-    local function cleanupKatana()
+    RegisterUnload(function()
         if katanaConn and katanaConn.Disconnect then pcall(function() katanaConn:Disconnect() end) end
         removeKatanaDraw()
-    end
-
-    if UI and type(UI.RegisterUnload) == "function" then
-        UI.RegisterUnload(cleanupKatana)
-    else
-        RegisterUnload(cleanupKatana)
-    end
+    end)
 end
 
 
 -- ** Sixth Sense Logic Ends Here ** --
-
----------------------------------------------------------------------------
-
--- ** Debug Config Logic Starts Here ** --
-do
-    local MAX_LINES = 8
-    local REFRESH_RATE = 1.5 -- seconds
-    local collapse = {}
-    local buffer = {}
-    local lastUpdate = 0
-    local visible = false
-    local drawBg = nil
-    local drawText = nil
-    local posConn = nil
-    local SHIFT_LEFT = 400
-    
-    local hbConn
-
-    local function fmt(v)
-        if v == nil then return "nil" end
-        if type(v) == "boolean" then return (v and "on" or "off") end
-        if type(v) == "string" then return v end
-        if type(v) == "number" then return tostring(v) end
-        if typeof and typeof(v) == "EnumItem" then return v.Name end
-        return tostring(v)
-    end
-
-    local keys = {}
-    local function isPrimitive(val)
-        local t = type(val)
-        if t == "boolean" or t == "number" or t == "string" then return true end
-        if typeof and typeof(val) == "EnumItem" then return true end
-        return false
-    end
-
-    local function humanize(key)
-        local lbl = tostring(key):gsub("[_%./]", " ")
-        lbl = lbl:gsub("%s+", " ")
-        lbl = lbl:gsub("^%l", string.upper)
-        return lbl
-    end
-
-    local function flatten(tbl, prefix)
-        prefix = prefix or ""
-        if type(tbl) ~= "table" then return end
-        for k,v in pairs(tbl) do
-            local full = (prefix == "") and tostring(k) or (prefix .. "." .. tostring(k))
-            if isPrimitive(v) then
-                table.insert(keys, { key = full, label = humanize(full), cfg = v })
-            elseif type(v) == "table" then
-                flatten(v, full)
-            end
-        end
-    end
-
-    flatten(Config)
-    MAX_LINES = math.min(32, math.max(8, #keys))
-
-    local function getRuntime(entry)
-        local function tryTable(t)
-            if type(t) ~= "table" then return nil end
-            for _, api in pairs(t) do
-                if type(api) == "table" and api.Get and type(api.Get) == "function" then
-                    local v = api.Get()
-                    if entry.cfg == nil then
-                        if v ~= nil then return v end
-                    else
-                        if type(v) == type(entry.cfg) then return v end
-                    end
-                end
-            end
-            return nil
-        end
-
-        local v = tryTable(ToggleAPI)
-        if v == nil then v = tryTable(SliderAPI) end
-        if v == nil then v = tryTable(KeybindAPI) end
-        return v
-    end
-
-    local function scanConfig()
-        local out = {}
-        for _, e in ipairs(keys) do
-            local cfgv = e.cfg
-            if GetConfig then cfgv = GetConfig(e.key, nil) end
-            local runtime = getRuntime(e)
-            table.insert(out, {label = e.label, key = e.key, cfg = cfgv, runtime = runtime})
-        end
-        return out
-    end
-
-    local function makeUI()
-        drawBg = Drawing.new("Square")
-        drawBg.Filled = true
-        drawBg.Color = COLORS.panel
-        drawBg.Transparency = 0.04
-        drawBg.Size = Vector2.new(320, 24 + MAX_LINES * 18)
-        drawBg.Visible = false
-        drawBg.ZIndex = 9998
-
-        drawText = Drawing.new("Text")
-        drawText.Size = 14
-        drawText.Color = COLORS.text
-        drawText.Outline = true
-        drawText.Center = false
-        drawText.Text = ""
-        drawText.Visible = false
-        drawText.ZIndex = 9999
-
-        posConn = RunService.RenderStepped:Connect(function()
-            local cam = workspace.CurrentCamera
-            if cam then
-                local vs = cam.ViewportSize
-                local margin = 8
-                local desiredW = 320
-                local availW = math.max(64, vs.X - margin*2)
-                local w = math.min(desiredW, availW)
-                drawBg.Size = Vector2.new(w, drawBg.Size.Y)
-                local x = vs.X - margin - w - SHIFT_LEFT
-                local y = margin
-                if x < 0 then x = margin end
-                drawBg.Position = Vector2.new(x, y)
-                drawText.Position = Vector2.new(x + 8, y + 2)
-            else
-                drawBg.Position = Vector2.new(400, 8)
-                drawText.Position = Vector2.new(408, 10)
-            end
-        end)
-    end
-
-    local function push(msg)
-        if not msg then return end
-        if buffer[#buffer] == msg then
-            collapse[msg] = (collapse[msg] or 1) + 1
-        else
-            table.insert(buffer, msg)
-        end
-        while #buffer > MAX_LINES do table.remove(buffer, 1) end
-    end
-
-    local function buildMessages(list)
-        for _, v in ipairs(list) do
-            local cfgv = v.cfg
-            local runv = v.runtime
-
-            if cfgv == nil and runv == nil then
-
-            elseif cfgv == nil and runv ~= nil then
-                push(string.format("%s not present in config; runtime is %s", v.label, fmt(runv)))
-
-            else
-                if runv == nil then
-                    push(string.format("%s is %s in config, but not present at runtime", v.label, fmt(cfgv)))
-                else
-                    local same = false
-                    if type(cfgv) == type(runv) and cfgv == runv then
-                        same = true
-                    else
-                        if tostring(cfgv) == tostring(runv) then same = true end
-                    end
-
-                    if same then
-                        push(string.format("%s is %s in config and runtime (ok)", v.label, fmt(cfgv)))
-                    else
-                        push(string.format("%s is %s in config, but runtime is %s ; config didn't apply", v.label, fmt(cfgv), fmt(runv)))
-                    end
-                end
-            end
-        end
-    end
-
-    local function render()
-        if not drawText then return end
-        local lines = {}
-        for i, s in ipairs(buffer) do
-            local cnt = collapse[s]
-            if cnt and cnt > 1 then
-                s = string.format("%s  (x%d)", s, cnt)
-            end
-            table.insert(lines, s)
-        end
-        local text = (#lines > 0) and table.concat(lines, "\n") or ""
-        drawText.Text = text
-        drawText.Visible = text ~= ""
-        drawBg.Visible = drawText.Visible
-    end
-
-    local function refresh()
-        local now = tick()
-        if now - lastUpdate < REFRESH_RATE then return end
-        lastUpdate = now
-        collapse = {}
-        buffer = {}
-        local list = scanConfig()
-        buildMessages(list)
-        render()
-    end
-
-    local function show(b)
-        if b and not drawText then makeUI() end
-        if drawText then drawText.Visible = b end
-        if drawBg then drawBg.Visible = b end
-        visible = b
-        if b and not hbConn then
-            hbConn = RunService.Heartbeat:Connect(function()
-                refresh()
-            end)
-        elseif not b and hbConn then
-            hbConn:Disconnect()
-            hbConn = nil
-        end
-    end
-
-    do
-        local foundApi = nil
-        if ToggleAPI then
-            for frame, api in pairs(ToggleAPI) do
-                if frame and type(frame) == "userdata" and frame:IsA("Frame") then
-                    for _, child in ipairs(frame:GetChildren()) do
-                        if child:IsA("TextLabel") and child.Text == "Debug Config" then
-                            foundApi = api
-                            break
-                        end
-                    end
-                end
-                if foundApi then break end
-            end
-        end
-
-        if foundApi then
-            local prev = foundApi.OnToggle
-            foundApi.OnToggle = function(state)
-                if prev then prev(state) end
-                show(not not state)
-            end
-            if foundApi.Get and foundApi.Get() then show(true) else show(false) end
-        else
-            if GetConfig and GetConfig("settings.debugConfig", false) then show(true) end
-        end
-    end
-
-    RegisterUnload(function()
-        if hbConn and hbConn.Disconnect then hbConn:Disconnect() end
-        if posConn and posConn.Disconnect then posConn:Disconnect() end
-        if drawText and drawText.Remove then drawText:Remove() end
-        if drawBg and drawBg.Remove then drawBg:Remove() end
-    end)
-end
-
--- ** Debug Config Logic Ends Here ** --
 
 ---------------------------------------------------------------------------
 
@@ -2744,40 +2283,14 @@ do
     local lastInFov = 0
     local FOV_MISS_TIMEOUT = 1.5
 
-    local KEY_CONFIG = "combat.enableAutoShootKey"
-    local keyConn = nil
-    
     local debugLabel = makeDebugLabel("AutoShoot: OFF")
     local lastDebugMsg = nil
     local persistentEngaged = false
     local katanaBlocked = false
 
-    -- ** Aimlock keybind config
-    do
-        local api = KeybindAPI[C.aimLockKeybind]
-        local saved = GetConfig("combat.aimLockKey", "Q")
-        if api and type(saved) == "string" and Enum.KeyCode[saved] then
-            api.Set(Enum.KeyCode[saved])
-        end
-        if api then
-            api.OnBind = function(k)
-                local name = nil
-                if typeof(k) == "EnumItem" then name = k.Name elseif type(k) == "string" then name = tostring(k) end
-                if name then SetConfig("combat.aimLockKey", name) end
-            end
-        end
-    end
-
     do
         local keyApi = KeybindAPI[C.enableAutoShootKeybind]
-        local saved = GetConfig(KEY_CONFIG, "Y")
-        if keyApi and type(saved) == "string" and Enum.KeyCode[saved] then keyApi.Set(Enum.KeyCode[saved]) end
         if keyApi then
-            keyApi.OnBind = function(k)
-                local name = nil
-                if typeof(k) == "EnumItem" then name = k.Name elseif type(k) == "string" then name = tostring(k) end
-                if name then SetConfig(KEY_CONFIG, name) end
-            end
             keyApi.OnActivate = function()
                 if keyApi.IsDisabled and keyApi.IsDisabled() then return end
                 local now = tick()
@@ -2785,16 +2298,12 @@ do
                 if now - last < 0.15 then return end
                 keyApi._lastToggleTime = now
                 local tApi = ToggleAPI[C.autoShootToggle]
-                local cur = (tApi and tApi.Get and tApi.Get()) or GetConfig("combat.autoShoot", false)
-                local newState = not cur
-                if tApi and tApi.Set then
-                    tApi.Set(newState)
-                else
-                    SetConfig("combat.autoShoot", newState)
+                if tApi then
+                    tApi.Set(not tApi.Get())
                 end
             end
             RegisterUnload(function()
-                if keyApi then keyApi.OnActivate = nil end
+                keyApi.OnActivate = nil
             end)
         end
     end
@@ -2810,7 +2319,8 @@ do
         local dx = p.X - cx
         local dy = p.Y - cy
         local dist = math.sqrt(dx*dx + dy*dy)
-        local fovRadius = GetConfig("combat.aimbotFOV", 700) or 700
+        local fovApi = SliderAPI[C.aimbotFOVSlider]
+        local fovRadius = (fovApi and fovApi.Get()) or 700
         return (dist <= fovRadius), dist
     end
 
@@ -2900,8 +2410,8 @@ do
     end)
 
     local function checkAndFire()
-        local autoShootEnabled = GetConfig("combat.autoShoot", false)
-        if not autoShootEnabled then 
+        local autoShootApi = ToggleAPI[C.autoShootToggle]
+        if not (autoShootApi and autoShootApi.Get()) then 
             if firing then
                 mouse1release()
                 firing = false
@@ -2916,7 +2426,8 @@ do
         
         local debugMsg = "AutoShoot: Scanning..."
         local found = nil
-        local persistentEnabled = GetConfig("combat.persistentAimbot", false)
+        local pApi = ToggleAPI[C.persistentAimbotToggle]
+        local persistentEnabled = pApi and pApi.Get() or false
 
         if not found then
             for _, pl in ipairs(Players:GetPlayers()) do
@@ -2953,7 +2464,6 @@ do
         end
 
         if not found then
-            local persistentEnabled = GetConfig("combat.persistentAimbot", false)
             if persistentEnabled and Aimbot and type(Aimbot.GetPersistentTarget) == "function" then
                 local pt = Aimbot.GetPersistentTarget()
                 if pt and pt.model and pt.model.Parent then
@@ -3149,30 +2659,12 @@ do
         if debugLabel and debugMsg ~= lastDebugMsg then debugLabel.Set(debugMsg) lastDebugMsg = debugMsg end
     end
 
-    if not (KeybindAPI and KeybindAPI[C.enableAutoShootKeybind] and type(KeybindAPI[C.enableAutoShootKeybind].OnActivate) == "function") then
-        keyConn = UserInputService.InputBegan:Connect(function(input, gameProcessed)
-            if gameProcessed then return end
-            if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
-            local bound = GetConfig(KEY_CONFIG, "Y")
-            local target = bound and Enum.KeyCode[bound]
-            if target and input.KeyCode == target then
-                local currentState = GetConfig("combat.autoShoot", false)
-                local newState = not currentState
-                if type(SetConfig) == "function" then SetConfig("combat.autoShoot", newState) end
-                local api = ToggleAPI[C.autoShootToggle]
-                if api and api.Set then api.Set(newState) end
-            end
-        end)
-    end
-
     local api = ToggleAPI[C.autoShootToggle]
     if api then
-        pcall(function()
-            if api.Get and api.Get() and not autoConn then autoConn = RunService.Heartbeat:Connect(checkAndFire) end
-        end)
-        local p = api.OnToggle
-        api.OnToggle = function(state)
-            if type(p) == "function" then p(state) end
+        if api.Get() and not autoConn then
+            autoConn = RunService.Heartbeat:Connect(checkAndFire)
+        end
+        api.Subscribe(function(state)
             makeNotification(state and "Auto-Shoot is ON" or "Auto-Shoot is OFF", 3, nil, "AutoShootToggle")
             if state then
                 if not autoConn then autoConn = RunService.Heartbeat:Connect(checkAndFire) end
@@ -3190,12 +2682,11 @@ do
                 persistentEngaged = false
                 if debugLabel then debugLabel.Set("AutoShoot: OFF") end
             end
-        end
+        end)
     end
 
     RegisterUnload(function()
         if autoConn and autoConn.Disconnect then autoConn:Disconnect() end
-        if keyConn and keyConn.Disconnect then keyConn:Disconnect() end
         if firing then mouse1release() end
         if debugLabel and debugLabel.Destroy then debugLabel.Destroy() end
     end)
@@ -3228,7 +2719,7 @@ do
         return parts
     end
 
-    local function setNoclip(enabled)
+    local function setNoclip(enabled, silent)
         noclipEnabled = enabled
         
         if enabled then
@@ -3272,33 +2763,29 @@ do
             originalCollisionStates = {}
         end
         
-        makeNotification(enabled and "Noclip is ON" or "Noclip is OFF", 3)
-        SetConfig("rage.noclip", enabled)
+        if not silent then
+            makeNotification(enabled and "Noclip is ON" or "Noclip is OFF", 3)
+        end
     end
 
     if toggleApi then
-        toggleApi.OnToggle = function(state) setNoclip(state) end
+        toggleApi.Subscribe(function(state) setNoclip(state, false) end)
+        if toggleApi.Get() then
+            setNoclip(true, true)
+        end
     end
 
     do
         local keyApi = KeybindAPI[C.noclipKeybind]
-        local saved = GetConfig("rage.noclipKeybind", "N")
-        if keyApi and type(saved) == "string" and Enum.KeyCode[saved] and keyApi.Set then keyApi.Set(Enum.KeyCode[saved]) end
         if keyApi then
-            keyApi.OnBind = function(k)
-                local name = nil
-                if typeof(k) == "EnumItem" then name = k.Name elseif type(k) == "string" then name = tostring(k) end
-                if name then SetConfig("rage.noclipKeybind", name) end
-            end
             keyApi.OnActivate = function()
                 if keyApi.IsDisabled and keyApi.IsDisabled() then return end
-                local currentState = GetConfig("rage.noclip", false)
-                local newState = not currentState
-                SetConfig("rage.noclip", newState)
-                if toggleApi and toggleApi.Set then toggleApi.Set(newState) end
+                if toggleApi then
+                    toggleApi.Set(not toggleApi.Get())
+                end
             end
             RegisterUnload(function()
-                if keyApi then keyApi.OnActivate = nil end
+                keyApi.OnActivate = nil
             end)
         end
     end
@@ -3321,18 +2808,8 @@ do
         end)
     end
 
-    do
-        local savedState = GetConfig("rage.noclip", false)
-        if toggleApi and toggleApi.Set then
-            local prev = toggleApi.OnToggle
-            toggleApi.OnToggle = nil
-            pcall(toggleApi.Set, savedState)
-            toggleApi.OnToggle = prev
-        end
-    end
-
     RegisterUnload(function()
-        setNoclip(false)
+        setNoclip(false, true)
         if charAddedConn then charAddedConn:Disconnect() end
         if noclipLoopConn then noclipLoopConn:Disconnect() end
     end)
@@ -3535,21 +3012,11 @@ do
                     end
                     
                     if LocalPlayer.Character and LocalPlayer.Character.PrimaryPart then
-                        local useSmoothing = false
-                        local sToggleApi = ToggleAPI and ToggleAPI[C.useStickSmoothingToggle]
-                        if sToggleApi and sToggleApi.Get then
-                            useSmoothing = not not sToggleApi.Get()
-                        else
-                            useSmoothing = GetConfig("rage.useStickSmoothing", false)
-                        end
+                        local sToggleApi = ToggleAPI[C.useStickSmoothingToggle]
+                        local useSmoothing = sToggleApi and sToggleApi.Get() or false
                         if useSmoothing then
-                            local intensity = nil
-                            local sApi = SliderAPI and SliderAPI[C.smoothStickingSlider]
-                            if sApi and sApi.Get then
-                                intensity = sApi.Get()
-                            else
-                                intensity = GetConfig("rage.smoothStickingIntensity", 20)
-                            end
+                            local sApi = SliderAPI[C.smoothStickingSlider]
+                            local intensity = sApi and sApi.Get() or 20
                             if type(intensity) ~= "number" then intensity = 20 end
                             local alpha = math.clamp(intensity / 100, 0, 1)
                             local lerpAlpha = math.clamp(alpha * (dt * 8), 0, 1)
@@ -3573,11 +3040,9 @@ do
     end
 
     do
-        local api = ToggleAPI and ToggleAPI[C.stickToToggle]
+        local api = ToggleAPI[C.stickToToggle]
         if api then
-            local prev = api.OnToggle
-            api.OnToggle = function(state)
-                if prev then prev(state) end
+            api.Subscribe(function(state)
                 stickEnabled = not not state
                 if stickEnabled then
                     startStick()
@@ -3586,36 +3051,24 @@ do
                     stopStick()
                     makeNotification("Stick to Target is OFF", 3)
                 end
-            end
-            if api.Set then
-                local prevOn = api.OnToggle
-                api.OnToggle = nil
-                pcall(api.Set, GetConfig("rage.stickToTarget", false))
-                api.OnToggle = prevOn
+            end)
+            if api.Get() then
+                stickEnabled = true
+                startStick()
             end
         end
     end
 
     do
-        local keyApi = KeybindAPI and KeybindAPI[C.stickToKeybind]
-        local saved = GetConfig("rage.stickToTargetKeybind", "I")
-        if keyApi and type(saved) == "string" and Enum.KeyCode[saved] and keyApi.Set then keyApi.Set(Enum.KeyCode[saved]) end
+        local keyApi = KeybindAPI[C.stickToKeybind]
         if keyApi then
-            keyApi.OnBind = function(k)
-                local name = nil
-                if typeof(k) == "EnumItem" then name = k.Name elseif type(k) == "string" then name = tostring(k) end
-                if name then SetConfig("rage.stickToTargetKeybind", name) end
-            end
             keyApi.OnActivate = function()
                 if keyApi.IsDisabled and keyApi.IsDisabled() then return end
-                local current = GetConfig("rage.stickToTarget", false)
-                local newState = not current
-                SetConfig("rage.stickToTarget", newState)
-                local api = ToggleAPI and ToggleAPI[C.stickToToggle]
-                if api and api.Set then api.Set(newState) end
+                local api = ToggleAPI[C.stickToToggle]
+                if api then api.Set(not api.Get()) end
             end
             RegisterUnload(function()
-                if keyApi then keyApi.OnActivate = nil end
+                keyApi.OnActivate = nil
             end)
         end
     end
@@ -3665,26 +3118,18 @@ do
     end
 
     local function resolveSelection()
-        local sel = nil
-        if type(C.deviceSpoodDropDownList) == "table" and type(C.deviceSpoodDropDownList.Get) == "function" then
-            local ok, v = pcall(C.deviceSpoodDropDownList.Get)
-            if ok and v ~= nil then
-                if type(v) == "string" then sel = v
-                elseif type(v) == "number" then sel = OPTIONS[v]
-                elseif type(v) == "table" then
-                    if #v >= 1 then sel = v[1] end
-                end
+        local ddApi = DropdownAPI[C.deviceSpoodDropDownList]
+        if ddApi and ddApi.Get then
+            local v = ddApi.Get()
+            if type(v) == "table" and v.value then
+                return v.value
+            elseif type(v) == "string" then
+                return v
+            elseif type(v) == "number" then
+                return OPTIONS[v]
             end
         end
-        if sel == nil and type(GetConfig) == "function" then
-            local cfg = GetConfig("customization.deviceSpoof", nil)
-            if type(cfg) == "string" then
-                sel = cfg
-            elseif type(cfg) == "number" then
-                sel = OPTIONS[cfg]
-            end
-        end
-        return sel
+        return nil
     end
 
     local function sendIfNeeded(mapped)
@@ -3696,6 +3141,15 @@ do
             remoteCache:FireServer(mapped)
         end)
         lastSent = mapped
+    end
+
+    local ddApi = DropdownAPI[C.deviceSpoodDropDownList]
+    if ddApi and ddApi.Subscribe then
+        ddApi.Subscribe(function(_, val)
+            if type(val) == "string" then
+                sendIfNeeded(MAP[val] or val)
+            end
+        end)
     end
 
     conn = RunService.Heartbeat:Connect(function(dt)
@@ -3745,18 +3199,14 @@ do
     local prevPlatformStand = nil
     local moveState = { W=false, A=false, S=false, D=false, Up=false, Down=false }
     local flyHeight = nil
-    local flySpeed = GetConfig and GetConfig("rage.flySpeed", 20) or 20
+    local flySpeed = (SliderAPI[C.flySpeedSlider] and SliderAPI[C.flySpeedSlider].Get()) or 20
     local flyDebugLabel = nil
 
     local function getSpeedFromSlider()
-        if SliderAPI and SliderAPI[C.flySpeedSlider] and SliderAPI[C.flySpeedSlider].Get then
-            local v = SliderAPI[C.flySpeedSlider].Get()
-            if type(v) == "number" then
-                flySpeed = v
-                return
-            end
+        local sApi = SliderAPI[C.flySpeedSlider]
+        if sApi and sApi.Get then
+            flySpeed = sApi.Get()
         end
-        flySpeed = GetConfig and GetConfig("rage.flySpeed", flySpeed) or flySpeed
     end
 
     local function setMovementFlag(key, down)
@@ -3866,61 +3316,47 @@ do
     end
 
     do
-        local api = ToggleAPI and ToggleAPI[C.flyToggle]
+        local api = ToggleAPI[C.flyToggle]
         if api then
-            local prev = api.OnToggle
-            api.OnToggle = function(state)
-                if prev then prev(state) end
+            api.Subscribe(function(state)
                 flyEnabled = not not state
                 if flyEnabled then startFly() else stopFly() end
-                pcall(function() if flyDebugLabel and flyDebugLabel.Set then flyDebugLabel.Set("Fly: " .. (flyEnabled and "ON (ui)" or "OFF (ui)")) end end)
-                pcall(function() makeNotification("Fly is " .. (flyEnabled and "ON" or "OFF"), 2) end)
-            end
-            if api.Set then
-                local prevOn = api.OnToggle
-                api.OnToggle = nil
-                pcall(api.Set, GetConfig("rage.fly", false))
-                api.OnToggle = prevOn
+                if flyDebugLabel and flyDebugLabel.Set then flyDebugLabel.Set("Fly: " .. (flyEnabled and "ON (ui)" or "OFF (ui)")) end
+                makeNotification("Fly is " .. (flyEnabled and "ON" or "OFF"), 2)
+            end)
+            if api.Get() then
+                flyEnabled = true
+                startFly()
             end
         end
     end
 
     do
-        local sApi = SliderAPI and SliderAPI[C.flySpeedSlider]
-        if sApi and sApi.Get and sApi.OnChange then
-            pcall(function() sApi.Set(GetConfig("rage.flySpeed", flySpeed)) end)
-            sApi.OnChange = function(v)
+        local sApi = SliderAPI[C.flySpeedSlider]
+        if sApi then
+            flySpeed = tonumber(sApi.Get()) or flySpeed
+            sApi.Subscribe(function(v)
                 flySpeed = tonumber(v) or flySpeed
-                pcall(function() SetConfig("rage.flySpeed", flySpeed) end)
-            end
-        else
-            flySpeed = GetConfig and GetConfig("rage.flySpeed", flySpeed) or flySpeed
+            end)
         end
     end
 
     pcall(function() flyDebugLabel = makeDebugLabel("Fly: OFF") end)
 
     do
-        local keyApi = KeybindAPI and KeybindAPI[C.flyKeybind]
-        local saved = GetConfig and GetConfig("rage.flyKeybind", "N")
-        if keyApi and type(saved) == "string" and Enum.KeyCode[saved] and keyApi.Set then keyApi.Set(Enum.KeyCode[saved]) end
+        local keyApi = KeybindAPI[C.flyKeybind]
         if keyApi then
-            keyApi.OnBind = function(k)
-                local name = nil
-                if typeof(k) == "EnumItem" then name = k.Name elseif type(k) == "string" then name = tostring(k) end
-                if name then SetConfig("rage.flyKeybind", name) end
-            end
             keyApi.OnActivate = function()
                 if keyApi.IsDisabled and keyApi.IsDisabled() then return end
-                local currentState = GetConfig and GetConfig("rage.fly", false)
-                local newState = not currentState
-                if SetConfig then SetConfig("rage.fly", newState) end
-                local api = ToggleAPI and ToggleAPI[C.flyToggle]
-                if api and api.Set then api.Set(newState) end
-                if flyDebugLabel and flyDebugLabel.Set then flyDebugLabel.Set("Fly: " .. (newState and "ON (keybind)" or "OFF (keybind)")) end
+                local api = ToggleAPI[C.flyToggle]
+                if api then
+                    local newState = not api.Get()
+                    api.Set(newState)
+                    if flyDebugLabel and flyDebugLabel.Set then flyDebugLabel.Set("Fly: " .. (newState and "ON (keybind)" or "OFF (keybind)")) end
+                end
             end
             RegisterUnload(function()
-                if keyApi then keyApi.OnActivate = nil end
+                keyApi.OnActivate = nil
             end)
         end
     end
@@ -3930,11 +3366,6 @@ do
     end
     if not inputEndedConn then
         inputEndedConn = UserInputService.InputEnded:Connect(onInputEnded)
-    end
-
-    if GetConfig and GetConfig("rage.fly", false) then
-        flyEnabled = true
-        startFly()
     end
 
     RegisterUnload(function()
@@ -3954,18 +3385,15 @@ end
 
 -- ** Update Log Logic Starts Here ** --
 
-do
+task.spawn(function()
     local url = "https://your-desire.vercel.app/api/changeLogs.js"
-    local function get_request()
-        if type(http_request) == "function" then return http_request end
-        if type(request) == "function" then return request end
-        if type(syn) == "table" and type(syn.request) == "function" then return syn.request end
-        if type(fluxus) == "table" and type(fluxus.request) == "function" then return fluxus.request end
-        if type(http) == "table" and type(http.request) == "function" then return http.request end
-        return nil
-    end
+    local reqfn = (type(http_request) == "function" and http_request)
+        or (type(request) == "function" and request)
+        or (type(syn) == "table" and type(syn.request) == "function" and syn.request)
+        or (type(fluxus) == "table" and type(fluxus.request) == "function" and fluxus.request)
+        or (type(http) == "table" and type(http.request) == "function" and http.request)
+        or nil
 
-    local reqfn = get_request()
     local body = nil
     if reqfn then
         local ok, res = pcall(function()
@@ -3994,333 +3422,27 @@ do
             prev = s
             s = s:gsub(",%s*([}%]])", "%1")
         until s == prev
-        local chunk = "return " .. s
-        local fn, err = loadstring(chunk)
-        if not fn then return nil, err end
+        local fn = loadstring("return " .. s)
+        if not fn then return nil end
         local ok, tbl = pcall(fn)
-        if not ok then return nil, tbl end
-        return tbl
+        return ok and tbl or nil
     end
 
-    local updateLog = nil
-    if body then
-        local parsed, perr = parse_js_object(body)
-        if parsed then updateLog = parsed end
-    end
-
-    if not updateLog then
-        updateLog = {
-            title = "Update",
-            info = { "Could not fetch update log." },
-            metadata = { id = "update_unknown", version = "0" }
-        }
-    end
+    local updateLog = (body and parse_js_object(body)) or {
+        title = "Update",
+        info = { "Could not fetch update log." },
+        metadata = { id = "update_unknown", version = "0" },
+    }
 
     local seenKey = "updates.seen." .. (updateLog.metadata and updateLog.metadata.id or "unknown")
-    local alreadySeen = false
-    if GetConfig then
-        local ok, val = pcall(function() return GetConfig(seenKey, false) end)
-        if ok and val then alreadySeen = true end
-    end
-
-    if not alreadySeen then
-        local playerGui = Players.LocalPlayer and Players.LocalPlayer:FindFirstChildOfClass("PlayerGui")
-        if not playerGui and Players.LocalPlayer then
-            playerGui = Players.LocalPlayer:FindFirstChild("PlayerGui")
-        end
-        if not playerGui then
-            pcall(function() playerGui = Players.LocalPlayer:WaitForChild("PlayerGui") end)
-        end
-
-        local screenGui = Instance.new("ScreenGui")
-        screenGui.Name = "UpdateLogScreenGui"
-        screenGui.ResetOnSpawn = false
-        screenGui.DisplayOrder = 9999
-        screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-        screenGui.Parent = playerGui
-
-        local overlay = Instance.new("Frame")
-        overlay.Name = "UpdateLogOverlay"
-        overlay.Size = UDim2.new(1,0,1,0)
-        overlay.Position = UDim2.new(0,0,0,0)
-        overlay.BackgroundColor3 = Color3.fromRGB(0,0,0)
-        overlay.BackgroundTransparency = 0.45
-        overlay.ZIndex = 1
-        overlay.Active = true
-        overlay.Parent = screenGui
-
-        local shadow = Instance.new("Frame")
-        shadow.Name = "UpdateShadow"
-        shadow.Size = UDim2.new(0, 780, 0, 440)
-        shadow.Position = UDim2.new(0.5, -390, 0.5, -220)
-        shadow.AnchorPoint = Vector2.new(0,0)
-        shadow.BackgroundColor3 = Color3.fromRGB(0,0,0)
-        shadow.BackgroundTransparency = 0.7
-        shadow.ZIndex = 1
-        shadow.Parent = overlay
-
-        local dialog = Instance.new("Frame")
-        dialog.Name = "UpdateDialog"
-        dialog.Size = UDim2.new(0, 760, 0, 420)
-        dialog.Position = UDim2.new(0.5, -380, 0.5, -210)
-        dialog.AnchorPoint = Vector2.new(0,0)
-        dialog.BackgroundColor3 = COLORS and COLORS.panel or Color3.fromRGB(18,18,18)
-        dialog.BackgroundTransparency = 0
-        dialog.BorderSizePixel = 0
-        dialog.ZIndex = 2
-        dialog.Parent = overlay
-
-        local corner = Instance.new("UICorner") corner.CornerRadius = UDim.new(0,14) corner.Parent = dialog
-        local stroke = Instance.new("UIStroke") stroke.Color = COLORS and COLORS.divider or Color3.fromRGB(60,60,60) stroke.Thickness = 1 stroke.Parent = dialog
-        RegisterThemed(dialog)
-
-        local header = Instance.new("Frame")
-        header.Name = "Header"
-        header.Size = UDim2.new(1, 0, 0, 72)
-        header.Position = UDim2.new(0, 0, 0, 0)
-        header.BackgroundColor3 = COLORS and COLORS.accent or Color3.fromRGB(200,80,180)
-        header.BorderSizePixel = 0
-        header.ZIndex = 3
-        header.Parent = dialog
-        local headerCorner = Instance.new("UICorner") headerCorner.CornerRadius = UDim.new(0,12) headerCorner.Parent = header
-        RegisterThemed(header)
-
-        local title = Instance.new("TextLabel")
-        title.Size = UDim2.new(1, -48, 0, 72)
-        title.Position = UDim2.new(0, 24, 0, 0)
-        title.BackgroundTransparency = 1
-        title.TextXAlignment = Enum.TextXAlignment.Left
-        title.Font = Enum.Font.GothamBold
-        title.TextSize = 22
-        title.TextColor3 = COLORS and COLORS.white or Color3.fromRGB(250,250,250)
-        title.Text = updateLog.title or "Update"
-        title.ZIndex = 4
-        title.Parent = header
-        RegisterThemed(title)
-
-        local closeFrame = Instance.new("Frame")
-        closeFrame.Name = "CloseButtonHolder"
-        closeFrame.Size = UDim2.new(0,36,0,36)
-        closeFrame.Position = UDim2.new(1, -44, 0, 12)
-        closeFrame.AnchorPoint = Vector2.new(0,0)
-        closeFrame.BackgroundTransparency = 1
-        closeFrame.ZIndex = 4
-        closeFrame.Parent = dialog
-        RegisterThemed(closeFrame)
-
-        local closeBtn = Instance.new("TextButton")
-        closeBtn.Name = "CloseBtn"
-        closeBtn.Size = UDim2.new(0,32,0,32)
-        closeBtn.Position = UDim2.new(1, -4, 0.5, 0)
-        closeBtn.AnchorPoint = Vector2.new(1,0.5)
-        closeBtn.Text = "X"
-        closeBtn.Font = Enum.Font.GothamBold
-        closeBtn.TextSize = 18
-        closeBtn.BackgroundColor3 = COLORS and COLORS.panelDark or Color3.fromRGB(40,40,40)
-        closeBtn.TextColor3 = COLORS and COLORS.text or Color3.fromRGB(220,220,220)
-        closeBtn.BorderSizePixel = 0
-        closeBtn.Parent = closeFrame
-        local closeCorner = Instance.new("UICorner") closeCorner.CornerRadius = UDim.new(0,6) closeCorner.Parent = closeBtn
-        RegisterThemed(closeBtn)
-        closeBtn.MouseButton1Click:Connect(function()
-            if SetConfig then pcall(function() SetConfig(seenKey, true) end) end
-            if screenGui and screenGui.Destroy then screenGui:Destroy() end
-        end)
-
-        local content = Instance.new("ScrollingFrame")
-        content.Name = "UpdateContent"
-        content.Size = UDim2.new(1, -48, 0, 220)
-        content.Position = UDim2.new(0,24,0,72)
-        content.BackgroundTransparency = 1
-        content.ScrollBarThickness = 8
-        content.CanvasSize = UDim2.new(0,0,0,0)
-        content.ZIndex = 2
-        content.Parent = dialog
-
-        local contentPadding = Instance.new("UIPadding")
-        contentPadding.PaddingLeft = UDim.new(0,6)
-        contentPadding.PaddingRight = UDim.new(0,6)
-        contentPadding.PaddingTop = UDim.new(0,6)
-        contentPadding.PaddingBottom = UDim.new(0,6)
-        contentPadding.Parent = content
-
-        local uiList = Instance.new("UIListLayout")
-        uiList.Name = "UpdateList"
-        uiList.Padding = UDim.new(0,8)
-        uiList.SortOrder = Enum.SortOrder.LayoutOrder
-        uiList.Parent = content
-        uiList:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-            content.CanvasSize = UDim2.new(0, 0, 0, uiList.AbsoluteContentSize.Y + 12)
-        end)
-
-        for i, line in ipairs(updateLog.info or {}) do
-            local holder = Instance.new("Frame")
-            holder.Size = UDim2.new(1, 0, 0, 0)
-            holder.AutomaticSize = Enum.AutomaticSize.Y
-            holder.BackgroundTransparency = 1
-            holder.Parent = content
-
-            local lbl = Instance.new("TextLabel")
-            lbl.Size = UDim2.new(1, -12, 0, 0)
-            lbl.AutomaticSize = Enum.AutomaticSize.Y
-            lbl.BackgroundTransparency = 1
-            lbl.TextXAlignment = Enum.TextXAlignment.Left
-            lbl.TextWrapped = true
-            lbl.Font = Enum.Font.Gotham
-            lbl.TextSize = 16
-            lbl.TextColor3 = COLORS and COLORS.text or Color3.fromRGB(230,230,230)
-            lbl.Text = "• " .. tostring(line)
-            lbl.LayoutOrder = i
-            lbl.Parent = holder
-        end
-
-        local footer = Instance.new("TextLabel")
-        footer.Size = UDim2.new(1, -48, 0, 48)
-        footer.Position = UDim2.new(0,24,1,-88)
-        footer.BackgroundTransparency = 1
-        footer.Font = Enum.Font.Gotham
-        footer.TextSize = 14
-        footer.TextColor3 = Color3.fromRGB(180,180,180)
-        footer.TextWrapped = true
-        footer.Text = updateLog.footer or ""
-        footer.TextXAlignment = Enum.TextXAlignment.Left
-        footer.ZIndex = 3
-        footer.Parent = dialog
-
-        local okHolder = Instance.new("Frame")
-        okHolder.Name = "OkButtonHolder"
-        okHolder.Size = UDim2.new(0,140,0,40)
-        okHolder.Position = UDim2.new(0.5, 0, 1, -48)
-        okHolder.AnchorPoint = Vector2.new(0.5,0)
-        okHolder.BackgroundTransparency = 1
-        okHolder.Parent = dialog
-        RegisterThemed(okHolder)
-
-        local okBtn = Instance.new("TextButton")
-        okBtn.Name = "OkBtn"
-        okBtn.Size = UDim2.new(1, 0, 1, 0)
-        okBtn.Position = UDim2.new(0, 0, 0, 0)
-        okBtn.AnchorPoint = Vector2.new(0,0)
-        okBtn.Text = "Ok"
-        okBtn.Font = Enum.Font.GothamBold
-        okBtn.TextSize = 16
-        okBtn.TextColor3 = COLORS and COLORS.text or Color3.fromRGB(240,240,240)
-        okBtn.BackgroundColor3 = COLORS and COLORS.accent or Color3.fromRGB(48,120,220)
-        okBtn.BorderSizePixel = 0
-        okBtn.Parent = okHolder
-        local okCorner = Instance.new("UICorner") okCorner.CornerRadius = UDim.new(0,8) okCorner.Parent = okBtn
-        RegisterThemed(okBtn)
-        okBtn.MouseButton1Click:Connect(function()
-            if SetConfig then pcall(function() SetConfig(seenKey, true) end) end
-            if screenGui and screenGui.Destroy then screenGui:Destroy() end
+    if not GetConfig(seenKey, false) and type(UI.ShowUpdateLog) == "function" then
+        UI.ShowUpdateLog(updateLog, function()
+            SetConfig(seenKey, true)
         end)
     end
-end
+end)
 
 -- ** Update Log Logic Ends Here ** --
-
----------------------------------------------------------------------------
-
--- ** Go To Void Logic Starts Here ** --
-
--- this will remain disabled until i add silent aim otherwise its useless
--- u can uncomment it but its not gonna be useful for now
-
---[[ do
-    local prevCFrame = nil
-    local api = nil
-    local tetherConn = nil
-    local voidBasePosition = nil
-    local charAddedConn = nil
-    local savedY = nil
-    local spinAngle = 0
-    local SPIN_SPEED = 3
-
-    local function startTether(pl)
-        if not pl then return end
-        if not voidBasePosition or not savedY then return end
-        spinAngle = 0
-        if tetherConn and tetherConn.Disconnect then tetherConn:Disconnect() end
-        tetherConn = RunService.Heartbeat:Connect(function()
-            if not pl or not pl.Character then return end
-            local root = pl.Character.PrimaryPart or pl.Character:FindFirstChild("HumanoidRootPart")
-            if root then
-                spinAngle = spinAngle + SPIN_SPEED
-                local quat = CFrame.Angles(0, math.rad(spinAngle), 0)
-                local newCFrame = CFrame.new(voidBasePosition.X, savedY, voidBasePosition.Z) * quat
-                pl.Character:SetPrimaryPartCFrame(newCFrame)
-            end
-        end)
-    end
-
-    local function stopTether()
-        if tetherConn and tetherConn.Disconnect then tetherConn:Disconnect() end
-        tetherConn = nil
-        if charAddedConn and charAddedConn.Disconnect then charAddedConn:Disconnect() end
-        charAddedConn = nil
-        spinAngle = 0
-        voidBasePosition = nil
-        savedY = nil
-    end
-
-    task.defer(function()
-        for i=1,60 do
-            if ToggleAPI and goToVoidToggle then
-                api = ToggleAPI[goToVoidToggle]
-                if api then break end
-            end
-            task.wait(0.1)
-        end
-        if not api then return end
-        local prevOn = api.OnToggle
-        api.OnToggle = function(state)
-            if prevOn then prevOn(state) end
-            local pl = Players and Players.LocalPlayer
-            if not pl then return end
-            local char = pl.Character
-            local root = char and (char.PrimaryPart or char:FindFirstChild("HumanoidRootPart"))
-            if state then
-                if root then
-                    prevCFrame = root.CFrame
-                else
-                    prevCFrame = nil
-                end
-                savedY = (root and root.Position.Y) or (prevCFrame and prevCFrame.Y) or 0
-                local tx = (root and root.Position.X or 0) + math.random(-9999999, 9999999)
-                local tz = (root and root.Position.Z or 0) + math.random(-9999999, 9999999)
-                voidBasePosition = Vector3.new(tx, 0, tz)
-                startTether(pl)
-                charAddedConn = pl.CharacterAdded:Connect(function(c)
-                    task.wait(0.1)
-                    startTether(pl)
-                end)
-            else
-                stopTether()
-                if prevCFrame then
-                    local pl2 = Players and Players.LocalPlayer
-                    if pl2 and pl2.Character and (pl2.Character.PrimaryPart or pl2.Character:FindFirstChild("HumanoidRootPart")) then
-                        pl2.Character:SetPrimaryPartCFrame(prevCFrame)
-                    end
-                    prevCFrame = nil
-                end
-            end
-        end
-    end)
-
-    RegisterUnload(function()
-        stopTether()
-        if prevCFrame then
-            local pl = Players and Players.LocalPlayer
-            if pl and pl.Character and (pl.Character.PrimaryPart or pl.Character:FindFirstChild("HumanoidRootPart")) then
-                pl.Character:SetPrimaryPartCFrame(prevCFrame)
-            end
-            prevCFrame = nil
-        end
-    end)
-end ]]
-
-
--- ** Go To Void Logic Ends Here ** --
 
 ---------------------------------------------------------------------------
 
@@ -4328,7 +3450,6 @@ end ]]
 
 do
     local modelsColorState = {}
-    local lastAppliedColor = nil
     local colorHeartbeat = nil
 
     local function revertModelsColor()
@@ -4338,7 +3459,6 @@ do
             end
         end
         modelsColorState = {}
-        lastAppliedColor = nil
     end
 
     local function applyModelsColor(color)
@@ -4351,81 +3471,51 @@ do
                 obj.Color = color
             end
         end
-        lastAppliedColor = color
     end
 
-    task.defer(function()
-        for i=1,60 do
-            if ColorPickerAPI and C.modelsColorPicker then
-                local colorApi = ColorPickerAPI[C.modelsColorPicker]
-                if colorApi then
-                    local toggleApi = ToggleAPI and ToggleAPI[C.useModelsColorToggle]
-                    if toggleApi then
-
-                        do
-                            local prev = colorApi.OnChange
-                            colorApi.OnChange = function(col)
-                                if prev then prev(col) end
-                                if toggleApi.Get and toggleApi.Get() then
-                                    applyModelsColor(col)
-                                end
-                            end
-                        end
-
-                        local savedToggle = GetConfig and GetConfig("customization.useModelsColor", nil)
-                        if type(savedToggle) == "boolean" then
-                            toggleApi.Set(savedToggle)
-                        end
-
-                        do
-                            local prev = toggleApi.OnToggle
-                            local descConn = nil
-                            toggleApi.OnToggle = function(state)
-                                if prev then prev(state) end
-                                if SetConfig then SetConfig("customization.useModelsColor", state) end
-                                if state then
-                                    if not descConn then
-                                        descConn = workspace.DescendantAdded:Connect(function(desc)
-                                            if toggleApi.Get and toggleApi.Get() and desc:IsA("BasePart") and desc.Color and desc.Transparency < 0.99 and not modelsColorState[desc] then
-                                                local c = colorApi.Get and colorApi.Get()
-                                                if c then
-                                                    modelsColorState[desc] = desc.Color
-                                                    desc.Color = c
-                                                end
-                                            end
-                                        end)
-                                    end
-                                    local c = colorApi.Get and colorApi.Get()
-                                    if c then applyModelsColor(c) end
-                                else
-                                    if descConn then descConn:Disconnect(); descConn = nil end
-                                    revertModelsColor()
-                                end
-                            end
-                        end
-
-                        if toggleApi.Get and toggleApi.Get() then
-                            local descConn = workspace.DescendantAdded:Connect(function(desc)
-                                if toggleApi.Get and toggleApi.Get() and desc:IsA("BasePart") and desc.Color and desc.Transparency < 0.99 and not modelsColorState[desc] then
-                                    local c = colorApi.Get and colorApi.Get()
-                                    if c then
-                                        modelsColorState[desc] = desc.Color
-                                        desc.Color = c
-                                    end
-                                end
-                            end)
-                            colorHeartbeat = descConn
-                            local c = colorApi.Get and colorApi.Get()
-                            if c then applyModelsColor(c) end
-                        end
-
-                        break
+    local colorApi = ColorPickerAPI[C.modelsColorPicker]
+    local toggleApi = ToggleAPI[C.useModelsColorToggle]
+    if colorApi and toggleApi then
+        local function stopWatcher()
+            if colorHeartbeat then
+                colorHeartbeat:Disconnect()
+                colorHeartbeat = nil
+            end
+        end
+        local function startWatcher()
+            if colorHeartbeat then return end
+            colorHeartbeat = workspace.DescendantAdded:Connect(function(desc)
+                if toggleApi.Get() and desc:IsA("BasePart") and desc.Color and desc.Transparency < 0.99 and not modelsColorState[desc] then
+                    local c = colorApi.Get()
+                    if c then
+                        modelsColorState[desc] = desc.Color
+                        desc.Color = c
                     end
                 end
-            end
-            task.wait(0.1)
+            end)
         end
-    end)
+
+        colorApi.Subscribe(function(col)
+            if toggleApi.Get() then
+                applyModelsColor(col)
+            end
+        end)
+
+        toggleApi.Subscribe(function(state)
+            if state then
+                startWatcher()
+                applyModelsColor(colorApi.Get())
+            else
+                stopWatcher()
+                revertModelsColor()
+            end
+        end)
+
+        if toggleApi.Get() then
+            startWatcher()
+            applyModelsColor(colorApi.Get())
+        end
+    end
 
     RegisterUnload(function()
         if colorHeartbeat and colorHeartbeat.Disconnect then colorHeartbeat:Disconnect() end
@@ -4442,8 +3532,8 @@ end
 
 do
     local Lighting = game:GetService("Lighting")
-    local lightningIntensityApi = nil
-    local lightningToggleApi = nil
+    local lightningIntensityApi = SliderAPI[C.lightningIntensitySlider]
+    local lightningToggleApi = ToggleAPI[C.useLightningIntensityToggle]
     local savedLighting = nil
 
     local function saveOriginalLighting()
@@ -4469,9 +3559,7 @@ do
     local function applyIntensity(v)
         if type(v) ~= "number" then return end
         saveOriginalLighting()
-        local mult = v / 100
-        if mult < 0.01 then mult = 0.01 end
-        if mult > 2 then mult = 2 end
+        local mult = math.clamp(v / 100, 0.01, 2)
         local baseB = (savedLighting and savedLighting.Brightness) or Lighting.Brightness
         local baseAmbient = (savedLighting and savedLighting.Ambient) or Lighting.Ambient
         local baseOutdoor = (savedLighting and savedLighting.OutdoorAmbient) or Lighting.OutdoorAmbient
@@ -4480,43 +3568,25 @@ do
         Lighting.OutdoorAmbient = Color3.new(baseOutdoor.R * mult, baseOutdoor.G * mult, baseOutdoor.B * mult)
     end
 
-    task.defer(function()
-        for i=1,60 do
-            if SliderAPI and C.lightningIntensitySlider then lightningIntensityApi = SliderAPI[C.lightningIntensitySlider] end
-            if ToggleAPI and C.useLightningIntensityToggle then lightningToggleApi = ToggleAPI[C.useLightningIntensityToggle] end
-            if lightningIntensityApi and lightningToggleApi then break end
-            task.wait(0.1)
-        end
-        if not lightningIntensityApi or not lightningToggleApi then return end
-
-        do
-            local prev = lightningIntensityApi.OnChange
-            lightningIntensityApi.OnChange = function(v)
-                if prev then prev(v) end
-                if lightningToggleApi.Get and lightningToggleApi.Get() then
-                    applyIntensity(v)
-                end
+    if lightningIntensityApi and lightningToggleApi then
+        lightningIntensityApi.Subscribe(function(v)
+            if lightningToggleApi.Get() then
+                applyIntensity(v)
             end
-        end
+        end)
 
-        do
-            local prev = lightningToggleApi.OnToggle
-            lightningToggleApi.OnToggle = function(state)
-                if prev then prev(state) end
-                if state then
-                    local v = lightningIntensityApi.Get and lightningIntensityApi.Get() or (GetConfig and GetConfig("customization.lightningIntensity", 100) or 100)
-                    applyIntensity(v)
-                else
-                    restoreOriginalLighting()
-                end
+        lightningToggleApi.Subscribe(function(state)
+            if state then
+                applyIntensity(lightningIntensityApi.Get())
+            else
+                restoreOriginalLighting()
             end
-        end
+        end)
 
-        if lightningToggleApi.Get and lightningToggleApi.Get() then
-            local v = lightningIntensityApi.Get and lightningIntensityApi.Get() or (GetConfig and GetConfig("customization.lightningIntensity", 100) or 100)
-            applyIntensity(v)
+        if lightningToggleApi.Get() then
+            applyIntensity(lightningIntensityApi.Get())
         end
-    end)
+    end
 
     RegisterUnload(function()
         restoreOriginalLighting()
@@ -4524,173 +3594,6 @@ do
 end
 
 -- ** Lightning Logic Ends Here ** --
-
----------------------------------------------------------------------------
-
--- ** Show FPS Logic Starts Here ** --
-local fpsOverlayGui = nil
-local fpsOverlayFrame = nil
-local fpsLabel = nil
-local fpsRenderConn = nil
-local fpsDragConn = nil
-local lastFpsTime = 0
-local frameCount = 0
-local currentFps = 0
-local fpsUpdateInterval = 0.5
-
-local function CreateFpsOverlay()
-    if fpsOverlayGui then return fpsOverlayGui end
-    local ok
-    fpsOverlayGui = Instance.new("ScreenGui")
-    fpsOverlayGui.Name = "FpsOverlay"
-    fpsOverlayGui.ResetOnSpawn = false
-    if gui and gui.Parent then
-        fpsOverlayGui.Parent = gui.Parent
-    else
-        fpsOverlayGui.Parent = game:GetService("CoreGui")
-    end
-
-    fpsOverlayFrame = Instance.new("Frame")
-    fpsOverlayFrame.Name = "FpsOverlayFrame"
-    fpsOverlayFrame.Size = UDim2.new(0, 120, 0, 50)
-    fpsOverlayFrame.Position = UDim2.new(0.5, -60, 0, 15)
-    fpsOverlayFrame.AnchorPoint = Vector2.new(0.5, 0)
-    fpsOverlayFrame.BackgroundColor3 = COLORS.panelDark
-    fpsOverlayFrame.BorderSizePixel = 0
-    fpsOverlayFrame.Active = true
-    fpsOverlayFrame.Parent = fpsOverlayGui
-
-    local savedPos = GetConfig and GetConfig("ui.fpsOverlayPos", nil) or nil
-    if type(savedPos) == "table" then
-        local xs = savedPos.xScale or 0.5
-        local xo = savedPos.xOffset or -60
-        local ys = savedPos.yScale or 0
-        local yo = savedPos.yOffset or 15
-        fpsOverlayFrame.Position = UDim2.new(xs, xo, ys, yo)
-    end
-
-    local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(0, 8)
-    corner.Parent = fpsOverlayFrame
-
-    local stroke = Instance.new("UIStroke")
-    stroke.Color = COLORS.accent
-    stroke.Thickness = 2
-    stroke.Parent = fpsOverlayFrame
-
-    fpsLabel = Instance.new("TextLabel")
-    fpsLabel.Name = "FpsLabel"
-    fpsLabel.Size = UDim2.new(1, -10, 1, -10)
-    fpsLabel.Position = UDim2.new(0, 5, 0, 5)
-    fpsLabel.BackgroundTransparency = 1
-    fpsLabel.TextColor3 = COLORS.accent
-    fpsLabel.Font = Enum.Font.GothamBold
-    fpsLabel.TextSize = 20
-    fpsLabel.TextScaled = false
-    fpsLabel.Text = "FPS: 0"
-    fpsLabel.Parent = fpsOverlayFrame
-
-    RegisterThemed(fpsOverlayFrame, function()
-        fpsOverlayFrame.BackgroundColor3 = COLORS.panelDark
-        if fpsLabel then fpsLabel.TextColor3 = COLORS.accent end
-        local strokes = {}
-        for _,c in ipairs(fpsOverlayFrame:GetChildren()) do
-            if c:IsA("UIStroke") then table.insert(strokes, c) end
-        end
-        if strokes[1] then strokes[1].Color = COLORS.accent end
-    end)
-
-    local dragging, dragStart, startPos
-    fpsOverlayFrame.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 then
-            dragging = true
-            dragStart = UserInputService:GetMouseLocation()
-            startPos = fpsOverlayFrame.Position
-        end
-    end)
-    fpsOverlayFrame.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 then
-            dragging = false
-            if fpsOverlayFrame and fpsOverlayFrame.Position then
-                local p = fpsOverlayFrame.Position
-                if SetConfig then
-                    SetConfig("ui.fpsOverlayPos", { xScale = p.X.Scale, xOffset = p.X.Offset, yScale = p.Y.Scale, yOffset = p.Y.Offset })
-                end
-            end
-        end
-    end)
-    fpsDragConn = UserInputService.InputChanged:Connect(function(input)
-        if dragging and input.UserInputType == Enum.UserInputType.MouseMovement and dragStart and startPos then
-            local now = UserInputService:GetMouseLocation()
-            local delta = now - dragStart
-            fpsOverlayFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
-        end
-    end)
-
-    return fpsOverlayGui
-end
-
-local function DestroyFpsOverlay()
-    if fpsRenderConn then
-        fpsRenderConn:Disconnect()
-        fpsRenderConn = nil
-    end
-    if fpsDragConn then
-        fpsDragConn:Disconnect()
-        fpsDragConn = nil
-    end
-    if fpsOverlayGui then
-        fpsOverlayGui:Destroy()
-        fpsOverlayGui = nil
-        fpsOverlayFrame = nil
-        fpsLabel = nil
-    end
-    frameCount = 0
-    currentFps = 0
-    lastFpsTime = 0
-end
-
-local function UpdateFpsDisplay()
-    if not fpsLabel or not fpsLabel.Parent then return end
-    fpsLabel.Text = "FPS: " .. math.floor(currentFps or 0)
-end
-
-local api = showFpsToggle and ToggleAPI and ToggleAPI[showFpsToggle]
-if api then
-    local prev = api.OnToggle
-    api.OnToggle = function(state)
-        if state then
-            CreateFpsOverlay()
-            if fpsRenderConn then fpsRenderConn:Disconnect() end
-            frameCount = 0
-            lastFpsTime = tick()
-            fpsRenderConn = RunService.RenderStepped:Connect(function()
-                frameCount = frameCount + 1
-                local now = tick()
-                local elapsed = now - lastFpsTime
-                if elapsed >= fpsUpdateInterval then
-                    currentFps = frameCount / elapsed
-                    UpdateFpsDisplay()
-                    frameCount = 0
-                    lastFpsTime = now
-                end
-            end)
-        else
-            DestroyFpsOverlay()
-        end
-        if type(prev) == "function" then prev(state) end
-    end
-    if api.Get and api.Get() then
-        api.OnToggle(true)
-    end
-end
-
-RegisterUnload(function()
-    DestroyFpsOverlay()
-end)
-
-
--- ** Show FPS Logic Ends Here ** --
 
 ---------------------------------------------------------------------------
 
@@ -4738,16 +3641,12 @@ do
         _hideSmokeRunning = false
     end
 
-    local tApi = (ToggleAPI and ToggleAPI[C.hideSmokeToggle]) or nil
+    local tApi = ToggleAPI[C.hideSmokeToggle]
     if tApi then
-        local prev = tApi.OnToggle
-        tApi.OnToggle = function(state)
-            if type(prev) == "function" then pcall(prev, state) end
+        if tApi.Get() then startHideSmoke() end
+        tApi.Subscribe(function(state)
             if state then startHideSmoke() else stopHideSmoke() end
-        end
-        if tApi.Get and tApi.Get() then startHideSmoke() end
-    else
-        if GetConfig and GetConfig("visuals.hideSmoke", false) then startHideSmoke() end
+        end)
     end
 
     RegisterUnload(function()
@@ -4826,17 +3725,14 @@ do
         if guiConn then guiConn:Disconnect() guiConn = nil end
     end
 
-    local tApi = (ToggleAPI and ToggleAPI[C.hideFlashbangToggle]) or nil
+    local tApi = ToggleAPI[C.hideFlashbangToggle]
     if tApi then
-        local prev = tApi.OnToggle
-        tApi.OnToggle = function(state)
-            if type(prev) == "function" then prev(state) end
+        enabled = tApi.Get()
+        if enabled then startRemover() end
+        tApi.Subscribe(function(state)
             enabled = not not state
             if enabled then startRemover() else stopRemover() end
-        end
-        if tApi.Get and tApi.Get() then enabled = true startRemover() end
-    else
-        if GetConfig and GetConfig("visuals.hideFlashbang", false) then enabled = true startRemover() end
+        end)
     end
 
     RegisterUnload(function()
@@ -4846,190 +3742,6 @@ end
 
 
 -- ** Hide Flashbang Visuals Logic Ends Here ** --
-
----------------------------------------------------------------------------
-
--- ** Help Button Logic Starts here ** -- 
-
-local _helpPanel = nil
-local function CloseHelpPanel()
-    if _helpPanel and _helpPanel.Destroy then
-        pcall(function() _helpPanel:Destroy() end)
-    end
-    _helpPanel = nil
-end
-
-local function OpenHelpPanel()
-    if _helpPanel and _helpPanel.Parent then
-        return
-    end
-    local screenGui = Instance.new("ScreenGui")
-    screenGui.Name = "Rivals_HelpPanel"
-    screenGui.ResetOnSpawn = false
-    screenGui.DisplayOrder = 10001
-    screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-    if gui and gui.Parent then
-        screenGui.Parent = gui.Parent
-    else
-        screenGui.Parent = game:GetService("CoreGui")
-    end
-
-    local overlay = Instance.new("Frame")
-    overlay.Name = "Overlay"
-    overlay.AnchorPoint = Vector2.new(0,0)
-    overlay.Size = UDim2.new(1,0,1,0)
-    overlay.Position = UDim2.new(0,0,0,0)
-    overlay.BackgroundColor3 = Color3.fromRGB(0,0,0)
-    overlay.BackgroundTransparency = 0.45
-    overlay.ZIndex = 1
-    overlay.Parent = screenGui
-
-    local dialog = Instance.new("Frame")
-    dialog.Name = "HelpDialog"
-    dialog.Size = UDim2.new(0, 700, 0, 420)
-    dialog.Position = UDim2.new(0.5, -350, 0.5, -210)
-    dialog.AnchorPoint = Vector2.new(0,0)
-    dialog.BackgroundColor3 = COLORS.panel or Color3.fromRGB(24,24,24)
-    dialog.BorderSizePixel = 0
-    dialog.ZIndex = 2
-    dialog.Parent = screenGui
-    local dlgCorner = Instance.new("UICorner") dlgCorner.CornerRadius = UDim.new(0,12) dlgCorner.Parent = dialog
-    local dlgStroke = Instance.new("UIStroke") dlgStroke.Thickness = 1 dlgStroke.Parent = dialog
-    RegisterThemed(dialog, function()
-        pcall(function()
-            dialog.BackgroundColor3 = COLORS.panel or dialog.BackgroundColor3
-            dlgStroke.Color = COLORS.divider or dlgStroke.Color
-        end)
-    end)
-
-    local header = Instance.new("Frame") header.Name = "Header" header.Size = UDim2.new(1,0,0,60) header.Position = UDim2.new(0,0,0,0) header.Parent = dialog
-    local headerCorner = Instance.new("UICorner") headerCorner.CornerRadius = UDim.new(0,10) headerCorner.Parent = header
-    if COLORS and COLORS.accent then header.BackgroundColor3 = COLORS.accent end
-    RegisterThemed(header)
-
-    local title = Instance.new("TextLabel")
-    title.Name = "Title"
-    title.Size = UDim2.new(1, -96, 1, 0)
-    title.Position = UDim2.new(0, 24, 0, 0)
-    title.BackgroundTransparency = 1
-    title.Font = Enum.Font.GothamBold
-    title.TextSize = 20
-    title.Text = "How to use Your Desire"
-    title.TextColor3 = COLORS.white or Color3.fromRGB(240,240,240)
-    title.TextXAlignment = Enum.TextXAlignment.Left
-    title.Parent = header
-    if COLORS and COLORS.white then title.TextColor3 = COLORS.white end
-    RegisterThemed(title)
-
-    local closeBtn = Instance.new("TextButton")
-    closeBtn.Name = "CloseBtn"
-    closeBtn.Size = UDim2.new(0,36,0,36)
-    closeBtn.Position = UDim2.new(1, -44, 0.5, 0)
-    closeBtn.AnchorPoint = Vector2.new(0,0.5)
-    closeBtn.BackgroundColor3 = COLORS.panelDark or Color3.fromRGB(40,40,40)
-    closeBtn.Text = "X"
-    closeBtn.Font = Enum.Font.GothamBold
-    closeBtn.TextSize = 18
-    closeBtn.TextColor3 = COLORS.text or Color3.fromRGB(230,230,230)
-    closeBtn.Parent = header
-    local closeCorner = Instance.new("UICorner") closeCorner.CornerRadius = UDim.new(0,8) closeCorner.Parent = closeBtn
-    RegisterThemed(closeBtn, function() pcall(function() closeBtn.BackgroundColor3 = COLORS.panelDark; closeBtn.TextColor3 = COLORS.text end) end)
-    closeBtn.MouseButton1Click:Connect(function() CloseHelpPanel() end)
-
-    local content = Instance.new("ScrollingFrame")
-    content.Name = "Content"
-    content.Size = UDim2.new(1, -48, 1, -80)
-    content.Position = UDim2.new(0, 24, 0, 64)
-    content.BackgroundTransparency = 1
-    content.ScrollBarThickness = 8
-    content.Parent = dialog
-    local pad = Instance.new("UIPadding") pad.PaddingLeft = UDim.new(0,6) pad.PaddingRight = UDim.new(0,6) pad.PaddingTop = UDim.new(0,6) pad.PaddingBottom = UDim.new(0,6) pad.Parent = content
-
-    local list = Instance.new("UIListLayout") list.Parent = content list.SortOrder = Enum.SortOrder.LayoutOrder list.Padding = UDim.new(0,8)
-
-    local function addSection(titleText, bodyText)
-        local holder = Instance.new("Frame") holder.Size = UDim2.new(1,0,0,0) holder.AutomaticSize = Enum.AutomaticSize.Y holder.BackgroundTransparency = 1 holder.Parent = content
-        local h = Instance.new("TextLabel") h.Size = UDim2.new(1,0,0,22) h.BackgroundTransparency = 1 h.Font = Enum.Font.GothamBold h.TextSize = 16 h.Text = titleText h.TextColor3 = COLORS.text h.TextXAlignment = Enum.TextXAlignment.Left h.Parent = holder
-        local b = Instance.new("TextLabel") b.Size = UDim2.new(1,-12,0,0) b.Position = UDim2.new(0,6,0,26) b.AutomaticSize = Enum.AutomaticSize.Y b.BackgroundTransparency = 1 b.Font = Enum.Font.Gotham b.TextSize = 14 b.TextWrapped = true b.Text = bodyText b.TextColor3 = COLORS.textDim b.TextXAlignment = Enum.TextXAlignment.Left b.Parent = holder
-    end
-
-    addSection("Keybinds and Customization", "You can customize keybinds by pressing on them and setting them to a custom key (remember to press enter to save). You can also disable keybinds and re-enable them back by right clicking on them and pressing the button.")
-    addSection("Visuals", "You can customize the visuals of the game in the customization tab. You can change model colors, lightning intensity, spoof your device and even change the theme of the UI")
-    addSection("Combat", "You can customize your combat settings in the combat tab. Aimbot, autoshoot and many other features are in there.")
-    addSection("Rage", "You can find cool stuff like fly, noclip and my favourite stick to player in there, be careful how you use them tho.")
-    addSection("Tips", "If you dont know what a toggle does hover over it for a bit, its gonna show you a tool tip. If your aimbot breaks when youre very far away from a player turn on target behind wals btw.")
-
-    list:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-        content.CanvasSize = UDim2.new(0,0,0, list.AbsoluteContentSize.Y + 12)
-    end)
-
-    _helpPanel = screenGui
-    RegisterThemed(_helpPanel, function() end)
-    RegisterUnload(function() CloseHelpPanel() end)
-end
-
-if helpBtn and helpBtn.MouseButton1Click then
-    helpBtn.MouseButton1Click:Connect(function()
-        OpenHelpPanel()
-    end)
-end
-
--- ** Help Button Logic Ends here ** --
-
----------------------------------------------------------------------------
-
--- ** Persist Disabled/Enabled Keybind Logic Starts Here ** --
-
-do
-    local function _countKeys(t)
-        local c = 0
-        if type(t) ~= "table" then return 0 end
-        for _ in pairs(t) do c = c + 1 end
-        return c
-    end
-    KeybindConfigIds = KeybindConfigIds or {}
-    DisabledKeybinds = DisabledKeybinds or {}
-    PendingKeybindSaves = PendingKeybindSaves or {}
-
-    local function _sanitizeId(s)
-        return tostring(s or ""):gsub("%s+","_"):gsub("[^%w_%-]", ""):lower()
-    end
-
-    local processed = 0
-    for f, api in pairs(KeybindAPI or {}) do
-        if (type(f) == "table" or typeof(f) == "Instance") and type(api) == "table" then
-            local frameKey = f
-            local apiLocal = api
-            KeybindConfigIds[frameKey] = KeybindConfigIds[frameKey] or ("ui.keybinds.disabled." .. _sanitizeId(frameKey.Name or tostring(frameKey)))
-            if type(apiLocal.IsDisabled) ~= "function" then
-                apiLocal.IsDisabled = function() return DisabledKeybinds[frameKey] == true end
-            end
-            if type(apiLocal.SetDisabled) ~= "function" then
-                apiLocal.SetDisabled = function(b)
-                    DisabledKeybinds[frameKey] = not not b
-                    if type(apiLocal.SetDisabledAppearance) == "function" then apiLocal.SetDisabledAppearance(DisabledKeybinds[frameKey]) end
-                    if type(SetConfig) == "function" then
-                        SetConfig(KeybindConfigIds[frameKey], DisabledKeybinds[frameKey])
-                    end
-                    if type(apiLocal.Refresh) == "function" then apiLocal.Refresh() end
-                end
-            end
-            if type(apiLocal.ToggleDisabled) ~= "function" then
-                apiLocal.ToggleDisabled = function() apiLocal.SetDisabled(not apiLocal.IsDisabled()) end
-            end
-            if type(GetConfig) == "function" then
-                local v = GetConfig(KeybindConfigIds[frameKey], DisabledKeybinds[frameKey])
-                DisabledKeybinds[frameKey] = not not v
-            end
-            if type(apiLocal.SetDisabled) == "function" then
-                apiLocal.SetDisabled(DisabledKeybinds[frameKey])
-            end
-        end
-    end
-    
-end
-
--- ** Persist Disabled/Enabled Keybind Logic Ends Here ** --
 
 ---------------------------------------------------------------------------
 
@@ -5205,7 +3917,6 @@ do
                     local api = ToggleAPI and ToggleAPI[C.stickbBeneathPlayerToggle]
                     pcall(function()
                         if api and api.Set then api.Set(false) end
-                        SetConfig("rage.stickBeneathPlayer", false)
                     end)
                 end
                 return
@@ -5223,22 +3934,12 @@ do
                 local beneathPos = tp.Position + Vector3.new(ox, -DEPTH_UNDER_FEET, oz)
                 local dest = CFrame.new(beneathPos, tp.Position)
 
-                local useSmoothing = false
                 local sToggleApi = ToggleAPI and ToggleAPI[C.useStickSmoothingToggle]
-                if sToggleApi and sToggleApi.Get then
-                    useSmoothing = not not sToggleApi.Get()
-                else
-                    useSmoothing = GetConfig("rage.useStickSmoothing", false)
-                end
+                local useSmoothing = (sToggleApi and sToggleApi.Get and sToggleApi.Get()) and true or false
 
                 if useSmoothing then
-                    local intensity = nil
                     local sApi = SliderAPI and SliderAPI[C.smoothStickingSlider]
-                    if sApi and sApi.Get then
-                        intensity = sApi.Get()
-                    else
-                        intensity = GetConfig("rage.smoothStickingIntensity", 20)
-                    end
+                    local intensity = (sApi and sApi.Get) and sApi.Get() or 20
                     if type(intensity) ~= "number" then intensity = 20 end
                     local alpha = math.clamp(intensity / 100, 0, 1)
                     local lerpAlpha = math.clamp(alpha * (dt * 8), 0, 1)
@@ -5277,32 +3978,25 @@ do
     end
 
     do
-        local api = ToggleAPI and ToggleAPI[C.stickbBeneathPlayerToggle]
+        local api = ToggleAPI[C.stickbBeneathPlayerToggle]
         if api then
-            local prev = api.OnToggle
-            api.OnToggle = function(state)
-                if prev then pcall(prev, state) end
+            api.Subscribe(function(state)
                 enabled = not not state
                 if enabled then
                     if LocalPlayer and LocalPlayer.Character and LocalPlayer.Character.PrimaryPart then
                         pcall(function() savedPlayerCFrame = LocalPlayer.Character.PrimaryPart.CFrame end)
                     end
-                
-                    do
-                        local humanoid = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
-                        if humanoid then
-                            pcall(function()
-                                savedAutoRotate = humanoid.AutoRotate
-                                humanoid.AutoRotate = false
-                            end)
-                        end
+                    local humanoid = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+                    if humanoid then
+                        pcall(function()
+                            savedAutoRotate = humanoid.AutoRotate
+                            humanoid.AutoRotate = false
+                        end)
                     end
-                    
-                    local otherApi = ToggleAPI and ToggleAPI[C.stickToToggle]
-                    pcall(function()
-                        if otherApi and otherApi.Set then otherApi.Set(false) end
-                        SetConfig("rage.stickToTarget", false)
-                    end)
+                    local otherApi = ToggleAPI[C.stickToToggle]
+                    if otherApi and otherApi.Get() then
+                        otherApi.Set(false)
+                    end
                     setCharacterCollisions(false)
                     startRespawnWatcher()
                     startBeneath()
@@ -5311,12 +4005,12 @@ do
                     stopBeneath()
                     makeNotification("Stick Beneath Player is OFF", 3)
                 end
-            end
-            if api.Set then
-                local prevOn = api.OnToggle
-                api.OnToggle = nil
-                pcall(api.Set, GetConfig("rage.stickBeneathPlayer", false))
-                api.OnToggle = prevOn
+            end)
+            if api.Get() then
+                enabled = true
+                setCharacterCollisions(false)
+                startRespawnWatcher()
+                startBeneath()
             end
         end
     end
@@ -5348,12 +4042,12 @@ do
     }
 
     local unlockedTypes = {
-        Skin = GetConfig("customization.unlockSkins", false) == true,
-        Wrap = GetConfig("customization.unlockWraps", false) == true,
-        Charm = GetConfig("customization.unlockCharms", false) == true,
-        Finisher = GetConfig("customization.unlockFinishers", false) == true,
+        Skin = ToggleAPI[C.unlockSkinsToggle].Get(),
+        Wrap = ToggleAPI[C.unlockWrapsToggle].Get(),
+        Charm = ToggleAPI[C.unlockCharmsToggle].Get(),
+        Finisher = ToggleAPI[C.unlockFinishersToggle].Get(),
     }
-    local skinsPersist = GetConfig(PERSIST_TOGGLE_KEY, false) == true
+    local skinsPersist = ToggleAPI[C.skinsPersistToggle].Get()
 
     local initialized = false
     local hooksInstalled = false
@@ -5552,41 +4246,25 @@ do
     end
 
     do
-        local persistApi = ToggleAPI and ToggleAPI[C.skinsPersistToggle]
+        local persistApi = ToggleAPI[C.skinsPersistToggle]
         if persistApi then
-            local prev = persistApi.OnToggle
-            persistApi.OnToggle = function(state)
-                if prev then pcall(prev, state) end
+            persistApi.Subscribe(function(state)
                 skinsPersist = not not state
                 if skinsPersist then
                     applyState()
                     savePersistedCosmetics()
                 end
-            end
-            if persistApi.Set then
-                local prevOn = persistApi.OnToggle
-                persistApi.OnToggle = nil
-                pcall(persistApi.Set, skinsPersist)
-                persistApi.OnToggle = prevOn
-            end
+            end)
         end
     end
 
     for _, cfg in ipairs(categoryConfigs) do
-        local api = ToggleAPI and ToggleAPI[cfg.control]
+        local api = ToggleAPI[cfg.control]
         if api then
-            local prev = api.OnToggle
-            api.OnToggle = function(state)
-                if prev then pcall(prev, state) end
+            api.Subscribe(function(state)
                 unlockedTypes[cfg.typeName] = not not state
                 applyState()
-            end
-            if api.Set then
-                local prevOn = api.OnToggle
-                api.OnToggle = nil
-                pcall(api.Set, unlockedTypes[cfg.typeName])
-                api.OnToggle = prevOn
-            end
+            end)
         end
     end
 

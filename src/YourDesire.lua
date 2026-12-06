@@ -23,7 +23,7 @@ local function fetchSource(fileName)
     if MODE == "Offline" then
         assert(
             type(isfile) == "function" and type(readfile) == "function",
-            "[YourDesire] Offline mode requires executor isfile/readfile"
+            "[YourDesire] Your executor doesn't support readfile/isfile, offline mode will not work"
         )
         local path = LOCAL_BASE .. fileName
         assert(isfile(path), "[YourDesire] Offline file not found in workspace: " .. path)
