@@ -3745,6 +3745,18 @@ local modelsColorPicker = makeColorPicker(customizationTab.RightCol, "Models Col
 local useModelsColorToggle = makeToggle(customizationTab.RightCol, "Use Models Color", "Applies the color from the color picker to the models in the game.")
 local lightningIntensitySlider = makeSlider(customizationTab.LeftCol, "Lightning Intensity", 1, 200, initialIntensity)
 local useLightningIntensityToggle = makeToggle(customizationTab.LeftCol, "Use Lightning Intensity", "Applies the lightning intensity slider value to the game to make it brighter or darker.")
+local skinsPersistToggle
+local unlockSkinsToggle
+local unlockWrapsToggle
+local unlockCharmsToggle
+local unlockFinishersToggle
+local skinsGroup = makeCollapsibleGroup(customizationTab.LeftCol, "Skin Unlocker", false, function(parent)
+    skinsPersistToggle = makeToggle(parent, "Skins Persist", "Saves locally equipped cosmetics and re-applies them on load.")
+    unlockSkinsToggle = makeToggle(parent, "Unlock Skins", "Unlocks all weapon skins client-side.")
+    unlockWrapsToggle = makeToggle(parent, "Unlock Wraps", "Unlocks all weapon wraps client-side.")
+    unlockCharmsToggle = makeToggle(parent, "Unlock Charms", "Unlocks all weapon charms client-side.")
+    unlockFinishersToggle = makeToggle(parent, "Unlock Finishers", "Unlocks all finishers client-side.")
+end)
 
 
 -- ** Save Customization to Config **
@@ -3753,6 +3765,11 @@ BindToggleToConfig(useModelsColorToggle, "customization.useModelsColor", false)
 BindColorPickerToConfig(modelsColorPicker, "customization.modelsColor", initColor)
 BindSliderToConfig(lightningIntensitySlider, "customization.lightningIntensity", 100)
 BindToggleToConfig(useLightningIntensityToggle, "customization.useLightningIntensity", false)
+BindToggleToConfig(skinsPersistToggle, "customization.skinsPersist", false)
+BindToggleToConfig(unlockSkinsToggle, "customization.unlockSkins", false)
+BindToggleToConfig(unlockWrapsToggle, "customization.unlockWraps", false)
+BindToggleToConfig(unlockCharmsToggle, "customization.unlockCharms", false)
+BindToggleToConfig(unlockFinishersToggle, "customization.unlockFinishers", false)
 
 ---------------------------------------------------------------------------
 
@@ -3838,6 +3855,11 @@ UI.Controls = {
     useModelsColorToggle = useModelsColorToggle,
     lightningIntensitySlider = lightningIntensitySlider,
     useLightningIntensityToggle = useLightningIntensityToggle,
+    skinsPersistToggle = skinsPersistToggle,
+    unlockSkinsToggle = unlockSkinsToggle,
+    unlockWrapsToggle = unlockWrapsToggle,
+    unlockCharmsToggle = unlockCharmsToggle,
+    unlockFinishersToggle = unlockFinishersToggle,
 }
 
 --  ** Notification API

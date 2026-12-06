@@ -5332,7 +5332,280 @@ end
 
 ---------------------------------------------------------------------------
 
+-- ** Skin Unlocker Logic Starts Here ** --
+
+do
+    local ReplicatedStorage = game:GetService("ReplicatedStorage")
+    local LocalPlayer = Players.LocalPlayer
+    local PERSIST_DATA_KEY = "customization.persistedCosmetics"
+    local PERSIST_TOGGLE_KEY = "customization.skinsPersist"
+
+    local categoryConfigs = {
+        { typeName = "Skin", control = C.unlockSkinsToggle, configKey = "customization.unlockSkins" },
+        { typeName = "Wrap", control = C.unlockWrapsToggle, configKey = "customization.unlockWraps" },
+        { typeName = "Charm", control = C.unlockCharmsToggle, configKey = "customization.unlockCharms" },
+        { typeName = "Finisher", control = C.unlockFinishersToggle, configKey = "customization.unlockFinishers" },
+    }
+
+    local unlockedTypes = {
+        Skin = GetConfig("customization.unlockSkins", false) == true,
+        Wrap = GetConfig("customization.unlockWraps", false) == true,
+        Charm = GetConfig("customization.unlockCharms", false) == true,
+        Finisher = GetConfig("customization.unlockFinishers", false) == true,
+    }
+    local skinsPersist = GetConfig(PERSIST_TOGGLE_KEY, false) == true
+
+    local initialized = false
+    local hooksInstalled = false
+    local pdc, cosLib, cvmMod, equipRemote
+    local realOwned = {}
+    local fakeEquipped = {}
+    local oldPlayerDataChanged, oldNamecall, oldCvmGet
+
+    local function copyTable(src)
+        if type(src) ~= "table" then return src end
+        local dst = {}
+        for k, v in pairs(src) do
+            dst[k] = copyTable(v)
+        end
+        return dst
+    end
+
+    local function isReallyOwned(weaponName, cosName)
+        if not cosName then return true end
+        local entry = realOwned[cosName]
+        if type(entry) ~= "table" then return false end
+        return entry.IsUniversal == true or entry[weaponName] == true
+    end
+
+    local function anyUnlockEnabled()
+        for _, v in pairs(unlockedTypes) do
+            if v then return true end
+        end
+        return false
+    end
+
+    local function savePersistedCosmetics()
+        if not skinsPersist then return end
+        SetConfig(PERSIST_DATA_KEY, copyTable(fakeEquipped))
+    end
+
+    local function syncCosmeticInventory()
+        if not initialized then return end
+        local cosInv = pdc.CurrentData and pdc.CurrentData.Data and pdc.CurrentData.Data.CosmeticInventory
+        if not cosInv then return end
+
+        for cosName, info in pairs(cosLib.Cosmetics) do
+            if unlockedTypes[info.Type] ~= nil then
+                if unlockedTypes[info.Type] then
+                    if type(cosInv[cosName]) ~= "table" then
+                        cosInv[cosName] = {}
+                    end
+                    if info.ItemName then
+                        cosInv[cosName][info.ItemName] = true
+                    else
+                        cosInv[cosName].IsUniversal = true
+                    end
+                else
+                    cosInv[cosName] = copyTable(realOwned[cosName])
+                end
+            end
+        end
+    end
+
+    local function applyFakeEquippedToWeaponData(weaponName, weaponData)
+        local overrides = fakeEquipped[weaponName]
+        if not overrides or not weaponData then return end
+        for cosType, val in pairs(overrides) do
+            if val == false then
+                weaponData[cosType] = nil
+            else
+                weaponData[cosType] = copyTable(val)
+            end
+        end
+    end
+
+    local function reapplyAllFakeState()
+        syncCosmeticInventory()
+        for weaponName, _ in pairs(fakeEquipped) do
+            local wd = pdc:GetWeaponData(weaponName)
+            if wd then
+                applyFakeEquippedToWeaponData(weaponName, wd)
+            end
+        end
+    end
+
+    local function getEffectiveCosmetics(weaponName)
+        local wd = pdc:GetWeaponData(weaponName)
+        local ov = fakeEquipped[weaponName]
+        local skin = (ov and ov.Skin ~= nil) and (ov.Skin ~= false and ov.Skin or nil) or (wd and wd.Skin)
+        local wrap = (ov and ov.Wrap ~= nil) and (ov.Wrap ~= false and ov.Wrap or nil) or (wd and wd.Wrap)
+        local charm = (ov and ov.Charm ~= nil) and (ov.Charm ~= false and ov.Charm or nil) or (wd and wd.Charm)
+        return skin, wrap, charm
+    end
+
+    local function ensureInitialized()
+        if initialized then return true end
+        local lp = LocalPlayer or Players.LocalPlayer
+        local playerScripts = lp and (lp:FindFirstChild("PlayerScripts") or lp:WaitForChild("PlayerScripts", 15))
+        if not playerScripts then return false end
+
+        local ok = pcall(function()
+            pdc = require(playerScripts.Controllers.PlayerDataController)
+            pdc:WaitUntilLoaded()
+            cosLib = require(ReplicatedStorage.Modules.CosmeticLibrary)
+            cvmMod = require(playerScripts.Modules.ClientReplicatedClasses.ClientFighter.ClientItem.ClientViewModel)
+            equipRemote = ReplicatedStorage.Remotes.Data.EquipCosmetic
+        end)
+        if not ok or not (pdc and cosLib and cvmMod and equipRemote) then
+            return false
+        end
+
+        realOwned = copyTable(pdc.CurrentData.Data.CosmeticInventory)
+        if skinsPersist then
+            local saved = GetConfig(PERSIST_DATA_KEY, nil)
+            if type(saved) == "table" then
+                fakeEquipped = copyTable(saved)
+            end
+        end
+
+        initialized = true
+        return true
+    end
+
+    local function installHooks()
+        if hooksInstalled or not ensureInitialized() then return end
+        hooksInstalled = true
+
+        oldPlayerDataChanged = hookfunction(pdc._PlayerDataChanged, newcclosure(function(self, ...)
+            local res = oldPlayerDataChanged(self, ...)
+            reapplyAllFakeState()
+            return res
+        end))
+
+        oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
+            if self == equipRemote and getnamecallmethod() == "FireServer" then
+                local weaponName, cosmeticType, cosmeticValue = ...
+                local cosName = type(cosmeticValue) == "table" and cosmeticValue.Name or cosmeticValue
+
+                local weaponData = pdc:GetWeaponData(weaponName)
+                local currentEquipped = weaponData and weaponData[cosmeticType]
+                local currentName = type(currentEquipped) == "table" and currentEquipped.Name or nil
+
+                local ownedTarget = isReallyOwned(weaponName, cosName)
+                local unequippingFake = (cosName == nil and currentName ~= nil and not isReallyOwned(weaponName, currentName))
+
+                if (not ownedTarget or unequippingFake) and weaponData then
+                    fakeEquipped[weaponName] = fakeEquipped[weaponName] or {}
+                    if cosName == nil then
+                        fakeEquipped[weaponName][cosmeticType] = false
+                        weaponData[cosmeticType] = nil
+                    elseif type(cosmeticValue) == "table" then
+                        fakeEquipped[weaponName][cosmeticType] = copyTable(cosmeticValue)
+                        weaponData[cosmeticType] = copyTable(cosmeticValue)
+                    else
+                        local entry = { Name = cosName }
+                        fakeEquipped[weaponName][cosmeticType] = entry
+                        weaponData[cosmeticType] = entry
+                    end
+
+                    savePersistedCosmetics()
+                    local sig = pdc:GetDataChangedSignal("WeaponInventory")
+                    if sig and sig.Fire then
+                        sig:Fire(pdc.CurrentData.Data.WeaponInventory)
+                    end
+                    return nil
+                elseif ownedTarget and fakeEquipped[weaponName] then
+                    fakeEquipped[weaponName][cosmeticType] = nil
+                    savePersistedCosmetics()
+                end
+            end
+            return oldNamecall(self, ...)
+        end))
+
+        oldCvmGet = cvmMod.Get
+        cvmMod.Get = function(self, key, ...)
+            local ci = rawget(self, "ClientItem")
+            if ci and ci.ClientFighter and ci.ClientFighter.IsLocalPlayer then
+                local skin, wrap, charm = getEffectiveCosmetics(ci.Name)
+                if key == "Name" and skin and skin.Name then
+                    return skin.Name
+                elseif key == "Wrap" and wrap then
+                    return wrap
+                elseif key == "Charm" and charm then
+                    return charm
+                end
+            end
+            return oldCvmGet(self, key, ...)
+        end
+    end
+
+    local function applyState()
+        if not (skinsPersist or anyUnlockEnabled() or hooksInstalled) then return end
+        if not ensureInitialized() then return end
+        installHooks()
+        reapplyAllFakeState()
+        local sig = pdc:GetDataChangedSignal("WeaponInventory")
+        if sig and sig.Fire then
+            sig:Fire(pdc.CurrentData.Data.WeaponInventory)
+        end
+    end
+
+    do
+        local persistApi = ToggleAPI and ToggleAPI[C.skinsPersistToggle]
+        if persistApi then
+            local prev = persistApi.OnToggle
+            persistApi.OnToggle = function(state)
+                if prev then pcall(prev, state) end
+                skinsPersist = not not state
+                if skinsPersist then
+                    applyState()
+                    savePersistedCosmetics()
+                end
+            end
+            if persistApi.Set then
+                local prevOn = persistApi.OnToggle
+                persistApi.OnToggle = nil
+                pcall(persistApi.Set, skinsPersist)
+                persistApi.OnToggle = prevOn
+            end
+        end
+    end
+
+    for _, cfg in ipairs(categoryConfigs) do
+        local api = ToggleAPI and ToggleAPI[cfg.control]
+        if api then
+            local prev = api.OnToggle
+            api.OnToggle = function(state)
+                if prev then pcall(prev, state) end
+                unlockedTypes[cfg.typeName] = not not state
+                applyState()
+            end
+            if api.Set then
+                local prevOn = api.OnToggle
+                api.OnToggle = nil
+                pcall(api.Set, unlockedTypes[cfg.typeName])
+                api.OnToggle = prevOn
+            end
+        end
+    end
+
+    if skinsPersist or anyUnlockEnabled() then
+        task.spawn(applyState)
+    end
+
+    RegisterUnload(function()
+        if cvmMod and oldCvmGet then
+            cvmMod.Get = oldCvmGet
+        end
+    end)
+end
+
+-- ** Skin Unlocker Logic Ends Here ** --
+
+
+---------------------------------------------------------------------------
+
 -- =================== Very end of Your Desire =================== --
 
 -- ** Like a wise man once said, "Show me the client's state, and I'll show you the perfect hook." - some guy lol ** --
-    
