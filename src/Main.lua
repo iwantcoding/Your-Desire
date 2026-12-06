@@ -29,163 +29,103 @@ local Config = UI.Config
 local gui, root = UI.gui, UI.root
 local closeBtn, helpBtn = UI.closeBtn, UI.helpBtn
 
--- ** Weapon ID's List -- **
+-- ** In-game weapons ** --
 
--- ** Weapon Definitions -- **
-local WeaponDefs = {
-    -- ** Primary Weapons ** --
+local ResolveWeaponName
+local GetFighterEquippedWeapon
+do
+    local itemLibrary, cosmeticLibrary, fighterController
+    local lowerLookup
 
-    Assault_Rifle = {
-        "AKEY-47",
-        "AUG",
-        "Gingerbread AUG",
-        "Tommy Gun",
-        "AK-47",
-        "Boneclaw Rifle",
-        "Glorious Assault Rifle",
-        "Phoenix Rifle",
-        "10B Visits"
-    },
+    local function ensureGameModules()
+        if not itemLibrary or not cosmeticLibrary then
+            pcall(function()
+                local modules = ReplicatedStorage:FindFirstChild("Modules")
+                if modules then
+                    local il = modules:FindFirstChild("ItemLibrary")
+                    local cl = modules:FindFirstChild("CosmeticLibrary")
+                    if il and not itemLibrary then itemLibrary = require(il) end
+                    if cl and not cosmeticLibrary then cosmeticLibrary = require(cl) end
+                end
+            end)
+        end
+        if not fighterController then
+            pcall(function()
+                local lp = Players.LocalPlayer
+                local ps = lp and lp:FindFirstChild("PlayerScripts")
+                local controllers = ps and ps:FindFirstChild("Controllers")
+                local fc = controllers and controllers:FindFirstChild("FighterController")
+                if fc then fighterController = require(fc) end
+            end)
+        end
+    end
 
-    Shotgun = {
-        "Balloon Shotgun",
-        "Hyper Shotgun",
-        "Cactus Shotgun",
-        "Shotkey",
-        "Broomstick",
-        "Wrapped Shotgun",
-        "Glorious Shotgun"
-    },
+    local function getLowerLookup()
+        if lowerLookup then return lowerLookup end
+        ensureGameModules()
+        if not itemLibrary or not cosmeticLibrary then return nil end
 
-    Minigun = {
-        "Lasergun 3000",
-        "Pixel Minigun",
-        "Fighter Jet",
-        "Pumpkin Minigun",
-        "Wrapped Minigun"
-    },
+        local map = {}
+        if type(itemLibrary.Items) == "table" then
+            for itemName in pairs(itemLibrary.Items) do
+                if type(itemName) == "string" then
+                    map[string.lower(itemName)] = itemName
+                end
+            end
+        end
+        if type(cosmeticLibrary.Cosmetics) == "table" then
+            for cosName, cosData in pairs(cosmeticLibrary.Cosmetics) do
+                if type(cosName) == "string" and type(cosData) == "table" and cosData.Type == "Skin" and type(cosData.ItemName) == "string" then
+                    map[string.lower(cosName)] = cosData.ItemName
+                end
+            end
+        end
+        lowerLookup = map
+        return lowerLookup
+    end
 
-    RPG = {
-        "Nuke Launcher",
-        "Spaceship Launcher",
-        "Squid Launcher",
-        "Pencil Launcher"
-    },
+    ResolveWeaponName = function(rawName)
+        if not rawName or type(rawName) ~= "string" then return rawName end
+        ensureGameModules()
 
-    Paintball_Gun = {
-        "Slime Gun",
-        "Boba Gun",
-        "Ketchup Gun"
-    },
+        if itemLibrary and type(itemLibrary.Items) == "table" and itemLibrary.Items[rawName] then
+            return rawName
+        end
+        if cosmeticLibrary and type(cosmeticLibrary.Cosmetics) == "table" then
+            local cos = cosmeticLibrary.Cosmetics[rawName]
+            if type(cos) == "table" and type(cos.ItemName) == "string" then
+                return cos.ItemName
+            end
+        end
 
-    Grenade_Launcher = {
-        "Swashbuckler",
-        "Uranium Launcher",
-        "Gearnade Launcher"
-    },
+        local map = getLowerLookup()
+        if map then
+            local resolved = map[string.lower(rawName)]
+            if resolved then return resolved end
+        end
 
-    Flamethrower = {
-        "Pixel Flamethrower",
-        "Lamethrower",
-        "Glitterthrower"
-    },
+        return rawName
+    end
 
-    Bow = {
-        "Compound Bow",
-        "Raven Bow",
-        "Dream Bow",
-        "Key"
-    },
+    GetFighterEquippedWeapon = function(player)
+        if not player then return nil end
+        ensureGameModules()
+        if not fighterController or type(fighterController.GetFighter) ~= "function" then
+            return nil
+        end
 
-    Crossbow = {
-        "Pixel Crossbow",
-        "Harpoon Crossbow",
-        "Violin Crossbow",
-        "Crossbone",
-        "Frostbite Crossbow"
-    },
+        local ok, fighter = pcall(function()
+            return fighterController:GetFighter(player)
+        end)
+        if not ok or not fighter then return nil end
 
-    Gunblade = {
-        "Hyper Gunblade",
-        "Crude Gunblade",
-        "Gunsaw",
-        "Elf's Gunblade",
-        "Boneblade",
-        "Glorious Gunblade"
-    },
-
-    Burst_Rifle = {
-        "Electro Burst",
-        "Aqua Burst",
-        "FAMAS",
-        "Spectral Burst",
-        "Pine Burst",
-        "Key Rifle"
-    },
-
-    Energy_Rifle = {
-        "Hacker Rifle",
-        "Hydro Rifle",
-        "Void Rifle",
-        "2025 Energy Rifle"
-    },
-
-    Distortion = {
-        "Plasma Distortion",
-        "Magma Distortion",
-        "Cyber Distortion"
-    },
-
-    Permafrost = {
-        "Ice Permafrost"
-    },
-
-    -- ** Utility Weapons ** --
-
-    Subspace_Tripmine = {
-        "Don't Press",
-        "Dev-In-The-Box",
-        "Spring",
-        "Trick Or Treat",
-        "DIY Tripmine",
-        "Glorious Subspace Tripmine"
-    },
-
-    -- ** Melee Weapons ** --
-
-    Riot_Shield = {
-    "Door",
-    "Sled",
-    "Tombstone Shield",
-    "Energy Shield",
-    "Masterpiece",
-    "Glorious Riot Shield"
-    },
-    
-    Knife = {
-    "Keyrambit",
-    "Keylisong",
-    "Karambit",
-    "Balisong",
-    "Candy Cane",
-    "Machete",
-    "Chancla",
-    "Glorious Knife",
-    "Armature Knife"
-},
-
-
--- ** Secondary Weapons ** --
-Spray = {
-        "Bottle Spray",
-        "Boneclaw Spray",
-        "Nail Gun",
-        "Lovely Spray",
-        "Pine Spray",
-        "Glorious Spray"
-    },
-
-}
+        local eq = fighter.EquippedItem
+        if type(eq) == "table" and type(eq.Name) == "string" then
+            return eq.Name, eq.Skin
+        end
+        return nil
+    end
+end
 
 
 --------------------------------------------------------------------------
@@ -2007,23 +1947,23 @@ do
         return modelName
     end
 
-    local function normalizeWeaponName(rawName)
-        if not rawName or type(rawName) ~= "string" then return rawName end
-        local lname = string.lower(rawName)
-        for norm, list in pairs(WeaponDefs or {}) do
-            if type(list) == "table" then
-                for _, alias in ipairs(list) do
-                    if type(alias) == "string" and string.lower(alias) == lname then
-                        return string.gsub(norm, "_", " ")
-                    end
-                end
+    local function extractBaseWeaponName(modelName)
+        -- ClientViewModel formats Model.Name as: PlayerName .. " - " .. ClientItem.Name .. " - " .. ViewModel.Name
+        local parts = string.split(modelName, " - ")
+        if #parts >= 2 and parts[2] ~= "" then
+            return parts[2]
+        end
+        return nil
+    end
+
+    local function normalizeWeaponName(rawName, modelName)
+        if type(modelName) == "string" then
+            local baseFromModel = extractBaseWeaponName(modelName)
+            if baseFromModel then
+                return ResolveWeaponName(baseFromModel)
             end
         end
-        local key = string.gsub(rawName, " ", "_")
-        if WeaponDefs and WeaponDefs[key] then
-            return string.gsub(key, "_", " ")
-        end
-        return rawName
+        return ResolveWeaponName(rawName)
     end
     
     local function extractPlayerName(modelName)
@@ -2098,7 +2038,7 @@ do
                     continue
                 end
                 
-                local displayName = normalizeWeaponName(weaponName)
+                local displayName = normalizeWeaponName(weaponName, weapon.Name)
                 activePlayers[playerName] = displayName
                 
                 if not labels[playerName] then
@@ -2179,10 +2119,14 @@ do
                 local pn = extractPlayerName(vm.Name)
                 if pn == target.Name then
                     local raw = extractWeaponName(vm.Name)
-                    local norm = normalizeWeaponName(raw)
+                    local norm = normalizeWeaponName(raw, vm.Name)
                     return norm, raw, vm
                 end
             end
+        end
+        local eqName, eqSkin = GetFighterEquippedWeapon(target)
+        if eqName then
+            return eqName, eqSkin or eqName, nil
         end
         return nil
     end
@@ -2193,7 +2137,7 @@ do
             if vm:IsA("Model") then
                 local pn = extractPlayerName(vm.Name)
                 local raw = extractWeaponName(vm.Name)
-                out[pn] = { Normalized = normalizeWeaponName(raw), Raw = raw }
+                out[pn] = { Normalized = normalizeWeaponName(raw, vm.Name), Raw = raw }
             end
         end
         return out
@@ -2206,13 +2150,18 @@ do
             FirstPersonCache = ViewModels:FindFirstChild("FirstPerson")
             firstPersonCacheTime = now
         end
-        if not FirstPersonCache then return nil end
-        for _, child in ipairs(FirstPersonCache:GetChildren()) do
-            if child:IsA("Model") then
-                local raw = extractWeaponName(child.Name)
-                local norm = normalizeWeaponName(raw)
-                return norm, raw, child
+        if FirstPersonCache then
+            for _, child in ipairs(FirstPersonCache:GetChildren()) do
+                if child:IsA("Model") then
+                    local raw = extractWeaponName(child.Name)
+                    local norm = normalizeWeaponName(raw, child.Name)
+                    return norm, raw, child
+                end
             end
+        end
+        local eqName, eqSkin = GetFighterEquippedWeapon(LocalPlayer)
+        if eqName then
+            return eqName, eqSkin or eqName, nil
         end
         return nil
     end
