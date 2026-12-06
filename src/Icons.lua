@@ -1,6 +1,4 @@
--- ─────────────── ✦ Rivals - Your Desire (Icons) ✦ ───────────────
---  Vector UI icons built with Roblox GUI primitives
--- ────────────────────────────────────────────────────────────────
+-- sloppp, replace these with proper icons later
 
 local Icons = {}
 
@@ -60,7 +58,6 @@ local function drawVisuals(holder, register)
     clip.ClipsDescendants = true
     clip.Parent = holder
 
-    -- Symmetrical R=10 eyelid arcs meeting at (0, 6) and (16, 6) inside clip
     makeBox(clip, register, UDim2.new(0, 20, 0, 20), UDim2.new(0, -2, 0, 2), 1, true, 1.5)
     makeBox(clip, register, UDim2.new(0, 20, 0, 20), UDim2.new(0, -2, 0, -10), 1, true, 1.5)
 
@@ -75,7 +72,6 @@ local function drawCombat(holder, register)
 end
 
 local function drawRage(holder, register)
-    -- Crossed blades + hilts
     local bladeA = makeBox(holder, register, UDim2.new(0, 16, 0, 2), UDim2.new(0, 9, 0, 9), 1, false)
     bladeA.AnchorPoint = Vector2.new(0.5, 0.5)
     bladeA.Rotation = -45

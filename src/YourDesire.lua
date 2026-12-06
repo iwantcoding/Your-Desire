@@ -4,6 +4,13 @@
 --  DM on Discord for requests: kazekan_.
 -- ────────────────────────────────────────────────────────────────────
 
+local canUse = false
+
+if not canUse then
+    warn("Your Desire is temporarily down and does not work, please wait for an update before trying again")
+    return
+end
+
 local MODE = "Online" -- "Online" | "Offline"
 
 local GITHUB_BASE = "https://raw.githubusercontent.com/iwantcoding/Your-Desire/main/src/"
