@@ -47,8 +47,12 @@ local function loadChunk(fileName)
 end
 
 -- need to execute in a given order so it works
+local iconsChunk = loadChunk("Icons.lua")
+local Icons = iconsChunk()
+assert(type(Icons) == "table", "[YourDesire] Icons.lua did not return an Icons table")
+
 local uiChunk = loadChunk("UI.lua")
-local UI = uiChunk()
+local UI = uiChunk(Icons)
 assert(type(UI) == "table", "[YourDesire] UI.lua did not return a UI table")
 
 local mainChunk = loadChunk("Main.lua")

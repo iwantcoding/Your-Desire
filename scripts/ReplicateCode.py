@@ -6,7 +6,7 @@ from pathlib import Path
 
 # hello this is hardcoded to some executor i use, and im not bothered enough to support multiple so add them urself if u need
 
-FILES = ("UI.lua", "Main.lua", "YourDesire.lua")
+FILES = ("Icons.lua", "UI.lua", "Main.lua", "YourDesire.lua")
 SRC_DIR = Path(__file__).resolve().parent.parent / "src"
 
 

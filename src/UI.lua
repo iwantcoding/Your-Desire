@@ -4,6 +4,9 @@
 --  DM on Discord for requests: kazekan_.
 -- ────────────────────────────────────────────────────────────────
 
+local Icons = ...
+assert(type(Icons) == "table", "[YourDesire] UI.lua expected Icons table")
+
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local HttpService = game:GetService("HttpService")
@@ -1458,15 +1461,16 @@ local function makeTextBox(parent, opts)
     local padLeft = opts.paddingLeft or 10
     local padRight = opts.paddingRight or (opts.clearButton and 30 or 10)
 
-    local boxFrame = Instance.new("Frame")
+    local boxFrame = Instance.new("TextButton")
     boxFrame.Name = opts.name or "TextInput"
     boxFrame.Size = opts.size or UDim2.new(0, opts.width or 160, 0, height)
     boxFrame.BackgroundColor3 = COLORS[bgRole]
     boxFrame.BorderSizePixel = 0
+    boxFrame.AutoButtonColor = false
+    boxFrame.Text = ""
     boxFrame.Active = true
     boxFrame.ZIndex = zBase
     boxFrame.Parent = parent
-    BindTheme(boxFrame, { BackgroundColor3 = bgRole })
 
     local corner = Instance.new("UICorner")
     corner.CornerRadius = UDim.new(0, opts.radius or 6)
@@ -1483,25 +1487,20 @@ local function makeTextBox(parent, opts)
     focusBar.Parent = boxFrame
     BindTheme(focusBar, { BackgroundColor3 = "accent" })
 
-    local tb = Instance.new("TextBox")
-    tb.Name = "Input"
-    tb.Size = UDim2.new(1, -(padLeft + padRight), 1, 0)
-    tb.Position = UDim2.new(0, padLeft, 0, 0)
-    tb.BackgroundTransparency = 1
-    tb.Font = opts.font or Enum.Font.Gotham
-    tb.TextSize = opts.textSize or 14
-    tb.Text = tostring(opts.text or "")
-    tb.PlaceholderText = tostring(opts.placeholder or "")
-    tb.PlaceholderColor3 = COLORS.textDim
-    tb.TextColor3 = COLORS.text
-    tb.TextXAlignment = Enum.TextXAlignment.Left
-    tb.TextTruncate = Enum.TextTruncate.AtEnd
-    tb.TextEditable = false
-    tb.ClearTextOnFocus = false
-    tb.Active = true
-    tb.ZIndex = zBase + 1
-    tb.Parent = boxFrame
-    BindTheme(tb, { TextColor3 = "text", PlaceholderColor3 = "textDim" })
+    local currentText = tostring(opts.text or "")
+    local placeholder = tostring(opts.placeholder or "")
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Name = "Display"
+    lbl.Size = UDim2.new(1, -(padLeft + padRight), 1, 0)
+    lbl.Position = UDim2.new(0, padLeft, 0, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Font = opts.font or Enum.Font.Gotham
+    lbl.TextSize = opts.textSize or 14
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.TextTruncate = Enum.TextTruncate.AtEnd
+    lbl.ZIndex = zBase + 1
+    lbl.Parent = boxFrame
 
     local clearBtn = nil
     if opts.clearButton then
@@ -1515,18 +1514,46 @@ local function makeTextBox(parent, opts)
         clearBtn.TextSize = 15
         clearBtn.Text = "×"
         clearBtn.TextColor3 = COLORS.textDim
-        clearBtn.Visible = (#tb.Text > 0)
+        clearBtn.Visible = (#currentText > 0)
         clearBtn.ZIndex = zBase + 2
         clearBtn.Parent = boxFrame
         BindTheme(clearBtn, { TextColor3 = "textDim" })
     end
 
     local focused = false
+    local changeListeners = {}
+
+    local function render()
+        boxFrame.BackgroundColor3 = focused and COLORS[focusBgRole] or COLORS[bgRole]
+        focusBar.Visible = focused
+        if #currentText > 0 then
+            lbl.Text = focused and (currentText .. "|") or currentText
+            lbl.TextColor3 = COLORS.text
+        elseif focused then
+            lbl.Text = "|"
+            lbl.TextColor3 = COLORS.text
+        else
+            lbl.Text = placeholder
+            lbl.TextColor3 = COLORS.textDim
+        end
+        if clearBtn then
+            clearBtn.Visible = (#currentText > 0)
+        end
+    end
+
+    RegisterThemed(boxFrame, render)
+    render()
+
     local function setText(newText, suppressChange)
-        tb.Text = tostring(newText or "")
-        if clearBtn then clearBtn.Visible = (#tb.Text > 0) end
-        if not suppressChange and type(opts.onChanged) == "function" then
-            pcall(opts.onChanged, tb.Text)
+        currentText = tostring(newText or "")
+        render()
+        if not suppressChange then
+            if type(opts.onChanged) == "function" then
+                pcall(opts.onChanged, currentText)
+            end
+            for _, fn in ipairs(changeListeners) do
+                pcall(fn, currentText)
+            end
         end
     end
 
@@ -1534,14 +1561,13 @@ local function makeTextBox(parent, opts)
         if focused == on then return end
         focused = on
         if on then
-            activeTextBox = tb
-        elseif activeTextBox == tb then
+            activeTextBox = boxFrame
+        elseif activeTextBox == boxFrame then
             activeTextBox = nil
         end
-        focusBar.Visible = on
-        boxFrame.BackgroundColor3 = on and COLORS[focusBgRole] or COLORS[bgRole]
+        render()
         if not on and type(opts.onSubmit) == "function" then
-            pcall(opts.onSubmit, tb.Text)
+            pcall(opts.onSubmit, currentText)
         end
     end
 
@@ -1551,13 +1577,11 @@ local function makeTextBox(parent, opts)
         end)
     end
 
-    local function onPress(input)
+    boxFrame.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             setFocused(true)
         end
-    end
-    boxFrame.InputBegan:Connect(onPress)
-    tb.InputBegan:Connect(onPress)
+    end)
 
     local inputConn = UserInputService.InputBegan:Connect(function(input)
         if not focused or not boxFrame.Parent then return end
@@ -1573,30 +1597,35 @@ local function makeTextBox(parent, opts)
         if kc == Enum.KeyCode.Return or kc == Enum.KeyCode.KeypadEnter or kc == Enum.KeyCode.Escape then
             setFocused(false)
         elseif kc == Enum.KeyCode.Backspace then
-            if #tb.Text > 0 then
-                setText(tb.Text:sub(1, -2), false)
+            if #currentText > 0 then
+                setText(currentText:sub(1, -2), false)
             end
         elseif KEY_CHARS[kc] then
             local shift = UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
             local pair = KEY_CHARS[kc]
-            setText(tb.Text .. (shift and pair[2] or pair[1]), false)
+            setText(currentText .. (shift and pair[2] or pair[1]), false)
         end
     end)
 
     boxFrame.AncestryChanged:Connect(function()
         if not boxFrame.Parent then
-            if activeTextBox == tb then activeTextBox = nil end
+            if activeTextBox == boxFrame then activeTextBox = nil end
             if inputConn then inputConn:Disconnect() end
         end
     end)
 
     return {
         frame = boxFrame,
-        input = tb,
+        label = lbl,
         clearBtn = clearBtn,
         isFocused = function() return focused end,
-        getText = function() return tb.Text end,
+        getText = function() return currentText end,
         setText = setText,
+        onChanged = function(fn)
+            if type(fn) == "function" then
+                table.insert(changeListeners, fn)
+            end
+        end,
         blur = function() setFocused(false) end,
     }
 end
@@ -1689,37 +1718,10 @@ do
         searchContainer.AnchorPoint = Vector2.new(0.5, 0.5)
         searchContainer.Position = UDim2.new(0.54, 0, 0.5, 0)
 
-        local searchIcon = Instance.new("Frame")
-        searchIcon.Size = UDim2.new(0, 14, 0, 14)
-        searchIcon.Position = UDim2.new(0, 11, 0.5, -7)
-        searchIcon.BackgroundTransparency = 1
-        searchIcon.ZIndex = 23
-        searchIcon.Parent = searchContainer
-
-        local siRing = Instance.new("Frame")
-        siRing.Size = UDim2.new(0, 9, 0, 9)
-        siRing.Position = UDim2.new(0, 1, 0, 1)
-        siRing.BackgroundTransparency = 1
-        siRing.ZIndex = 23
-        siRing.Parent = searchIcon
-        local siCorner = Instance.new("UICorner")
-        siCorner.CornerRadius = UDim.new(1, 0)
-        siCorner.Parent = siRing
-        local siStroke = Instance.new("UIStroke")
-        siStroke.Thickness = 1.5
-        siStroke.Color = COLORS.textDim
-        siStroke.Parent = siRing
-        BindTheme(siStroke, { Color = "textDim" })
-
-        local siHandle = Instance.new("Frame")
-        siHandle.Size = UDim2.new(0, 5, 0, 1.5)
-        siHandle.Position = UDim2.new(0, 8, 0, 10)
-        siHandle.Rotation = 45
-        siHandle.BackgroundColor3 = COLORS.textDim
-        siHandle.BorderSizePixel = 0
-        siHandle.ZIndex = 23
-        siHandle.Parent = searchIcon
-        BindTheme(siHandle, { BackgroundColor3 = "textDim" })
+        local searchIcon = Icons.Search(searchContainer, COLORS.textDim, 23)
+        RegisterThemed(searchIcon.frame, function()
+            searchIcon.setColor(COLORS.textDim)
+        end)
 
         local headerActions = Instance.new("Frame")
         headerActions.Name = "Actions"
@@ -1930,75 +1932,6 @@ do
 end
 
 ---------------------------------------------------------------------------
--- ** Crisp Vector Category Icons ** --
----------------------------------------------------------------------------
-
-local function makeCategoryIcon(kind, parent)
-    local holder = Instance.new("Frame")
-    holder.Name = "Icon"
-    holder.Size = UDim2.new(0, 18, 0, 18)
-    holder.Position = UDim2.new(0, 10, 0.5, -9)
-    holder.BackgroundTransparency = 1
-    holder.Parent = parent
-
-    local parts = {}
-    local function addBox(sz, pos, radius, strokeOnly)
-        local f = Instance.new("Frame")
-        f.Size = sz
-        f.Position = pos
-        f.BorderSizePixel = 0
-        f.BackgroundTransparency = strokeOnly and 1 or 0
-        f.BackgroundColor3 = COLORS.textDim
-        f.Parent = holder
-        if radius then
-            local c = Instance.new("UICorner")
-            c.CornerRadius = UDim.new(radius, 0)
-            c.Parent = f
-        end
-        if strokeOnly then
-            local s = Instance.new("UIStroke")
-            s.Thickness = 1.5
-            s.Color = COLORS.textDim
-            s.Parent = f
-            table.insert(parts, { inst = s, prop = "Color" })
-        else
-            table.insert(parts, { inst = f, prop = "BackgroundColor3" })
-        end
-        return f
-    end
-
-    if kind == "Visuals" then
-        addBox(UDim2.new(0, 16, 0, 10), UDim2.new(0, 1, 0, 4), 1, true)
-        addBox(UDim2.new(0, 4, 0, 4), UDim2.new(0, 7, 0, 7), 1, false)
-    elseif kind == "Combat" then
-        addBox(UDim2.new(0, 12, 0, 12), UDim2.new(0, 3, 0, 3), 1, true)
-        addBox(UDim2.new(0, 16, 0, 2), UDim2.new(0, 1, 0, 8), nil, false)
-        addBox(UDim2.new(0, 2, 0, 16), UDim2.new(0, 8, 0, 1), nil, false)
-    elseif kind == "Rage" then
-        local b1 = addBox(UDim2.new(0, 9, 0, 3), UDim2.new(0, 5, 0, 2), nil, false)
-        b1.Rotation = -25
-        addBox(UDim2.new(0, 10, 0, 3), UDim2.new(0, 4, 0, 7), nil, false)
-        local b2 = addBox(UDim2.new(0, 9, 0, 3), UDim2.new(0, 4, 0, 12), nil, false)
-        b2.Rotation = -25
-    elseif kind == "Settings" then
-        addBox(UDim2.new(0, 14, 0, 2), UDim2.new(0, 2, 0, 4), 1, false)
-        addBox(UDim2.new(0, 5, 0, 5), UDim2.new(0, 4, 0, 2.5), 1, false)
-        addBox(UDim2.new(0, 14, 0, 2), UDim2.new(0, 2, 0, 12), 1, false)
-        addBox(UDim2.new(0, 5, 0, 5), UDim2.new(0, 10, 0, 10.5), 1, false)
-    else -- Customization
-        addBox(UDim2.new(0, 14, 0, 14), UDim2.new(0, 2, 0, 2), 1, true)
-        addBox(UDim2.new(0, 4, 0, 4), UDim2.new(0, 5, 0, 5), 1, false)
-        addBox(UDim2.new(0, 4, 0, 4), UDim2.new(0, 10, 0, 9), 1, false)
-    end
-
-    return function(color)
-        for _, p in ipairs(parts) do
-            p.inst[p.prop] = color
-        end
-    end
-end
-
----------------------------------------------------------------------------
 -- ** Categ Management and others ** --
 ---------------------------------------------------------------------------
 
@@ -2062,7 +1995,7 @@ local function createCategory(name, subtitle, order)
     indCorner.CornerRadius = UDim.new(1, 0)
     indCorner.Parent = indicator
 
-    local setIconColor = makeCategoryIcon(name, navBtn)
+    local setIconColor = Icons.Category(name, navBtn, COLORS.textDim)
 
     local navLabel = Instance.new("TextLabel")
     navLabel.Name = "TabLabel"
@@ -4076,7 +4009,7 @@ do
         end, searchContainer, math.max(300, searchContainer.AbsoluteSize.X), listH)
     end
 
-    searchBoxApi.input:GetPropertyChangedSignal("Text"):Connect(updateSearchResults)
+    searchBoxApi.onChanged(updateSearchResults)
     if searchBoxApi.clearBtn then
         searchBoxApi.clearBtn.MouseButton1Click:Connect(function()
             searchBoxApi.setText("", true)
