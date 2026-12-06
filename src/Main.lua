@@ -33,6 +33,7 @@ local closeBtn, helpBtn = UI.closeBtn, UI.helpBtn
 
 local ResolveWeaponName
 local GetFighterEquippedWeapon
+local GetWeaponInfo
 do
     local itemLibrary, cosmeticLibrary, fighterController
     local lowerLookup
@@ -122,6 +123,15 @@ do
         local eq = fighter.EquippedItem
         if type(eq) == "table" and type(eq.Name) == "string" then
             return eq.Name, eq.Skin
+        end
+        return nil
+    end
+
+    GetWeaponInfo = function(weaponName)
+        if not weaponName or type(weaponName) ~= "string" then return nil end
+        ensureGameModules()
+        if itemLibrary and type(itemLibrary.Items) == "table" then
+            return itemLibrary.Items[weaponName]
         end
         return nil
     end
@@ -1150,7 +1160,7 @@ do
     local KEY_CONFIG = "combat.enableAimbotKey"
     local fovMax = GetConfig("combat.aimbotFOV", 700) or 700
     local leftDown, rightDown = false, false
-    local loopConn, inputConnBegin, inputConnEnd, fovDrawConn
+    local inputConnBegin, inputConnEnd, fovDrawConn
 
     local smoothingEnabled = false
     local smoothingValue = GetConfig("combat.aimbotSmoothing", 1) or 1
@@ -1388,100 +1398,144 @@ do
         end)
     end
 
+    local AIMBOT_BIND_NAME = "YourDesire_Aimbot"
+    local loopActive = false
+    local cameraController = nil
+    local losRaycastParams = RaycastParams.new()
+    losRaycastParams.FilterType = Enum.RaycastFilterType.Blacklist
+
+    local function getCameraController()
+        if cameraController then return cameraController end
+        pcall(function()
+            local lp = Players.LocalPlayer
+            local ps = lp and lp:FindFirstChild("PlayerScripts")
+            local controllers = ps and ps:FindFirstChild("Controllers")
+            local cc = controllers and controllers:FindFirstChild("CameraController")
+            if cc then cameraController = require(cc) end
+        end)
+        return cameraController
+    end
+
+    local function isLineOfSightClear(origin, targetPos, character)
+        losRaycastParams.FilterDescendantsInstances = { character }
+        local ray = workspace:Raycast(origin, targetPos - origin, losRaycastParams)
+        if ray and ray.Instance and not ray.Instance:IsDescendantOf(character) then
+            return false
+        end
+        return true
+    end
+
+    local function getWeaponProjectileSpeed()
+        if UI and UI.ShowEnemyWeapons and type(UI.ShowEnemyWeapons.GetLocalPlayerHeldWeapon) == "function" and type(GetWeaponInfo) == "function" then
+            local ok, norm = pcall(function() return UI.ShowEnemyWeapons.GetLocalPlayerHeldWeapon() end)
+            if ok and type(norm) == "string" then
+                local info = GetWeaponInfo(norm)
+                if type(info) == "table" then
+                    if info.IsRaycast and not info.IsProjectile then
+                        return nil -- hitscan: no projectile travel-time lead needed
+                    end
+                    if type(info.ProjectileSpeed) == "number" and info.ProjectileSpeed > 0 then
+                        return info.ProjectileSpeed
+                    end
+                end
+            end
+        end
+        return projSpeedLocal
+    end
+
+    local function shortestAngleDiff(a, b)
+        return math.atan2(math.sin(b - a), math.cos(b - a))
+    end
+
+    local function applyAimRotation(targetPos, dt, allowBackwardsFallback)
+        local cam = workspace.CurrentCamera
+        if not cam then return end
+
+        local cc = getCameraController()
+        if cc and type(cc.SetRotation) == "function" and typeof(cc.Rotation) == "Vector2" then
+            local origin = cam.CFrame.Position
+            local rx, ry = CFrame.lookAt(origin, targetPos):ToEulerAnglesYXZ()
+            rx = math.clamp(rx, -1.55334, 1.55334)
+
+            if not smoothingEnabled then
+                cc:SetRotation(Vector2.new(rx, ry))
+            else
+                local cur = cc.Rotation
+                local sv = math.max(tonumber(smoothingValue) or 1, 0.01)
+                local rate = 60 / sv
+                local alpha = 1 - math.exp(-rate * math.clamp(dt or (1/60), 0.001, 0.25))
+                local newPitch = cur.X + (rx - cur.X) * alpha
+                local newYaw = cur.Y + shortestAngleDiff(cur.Y, ry) * alpha
+                cc:SetRotation(Vector2.new(newPitch, newYaw))
+            end
+            return
+        end
+
+        -- Fallback to mousemoverel only if CameraController is unavailable
+        local okP, p = pcall(function() return cam:WorldToViewportPoint(targetPos) end)
+        if not okP or not p then return end
+        local mousePos = UserInputService:GetMouseLocation()
+        local dx = p.X - mousePos.X
+        local dy = p.Y - mousePos.Y
+        if p.Z and p.Z <= 0 then
+            if allowBackwardsFallback then
+                mousemoverel(dx, dy)
+            end
+            return
+        end
+        if smoothingEnabled then
+            local dist = math.sqrt(dx * dx + dy * dy)
+            if dist > 0.5 then
+                local sv = math.max(tonumber(smoothingValue) or 1, 1)
+                local stepScale = 1 - math.exp(-(60 / sv) * math.clamp(dt or (1/60), 0.001, 0.25))
+                aimAccumX = aimAccumX + dx * stepScale
+                aimAccumY = aimAccumY + dy * stepScale
+                local toMoveX = (aimAccumX >= 1 and math.floor(aimAccumX)) or (aimAccumX <= -1 and math.ceil(aimAccumX)) or 0
+                local toMoveY = (aimAccumY >= 1 and math.floor(aimAccumY)) or (aimAccumY <= -1 and math.ceil(aimAccumY)) or 0
+                aimAccumX = aimAccumX - toMoveX
+                aimAccumY = aimAccumY - toMoveY
+                if toMoveX ~= 0 or toMoveY ~= 0 then
+                    mousemoverel(math.clamp(toMoveX, -150, 150), math.clamp(toMoveY, -150, 150))
+                end
+            end
+        else
+            mousemoverel(dx, dy)
+        end
+    end
+
     local function findClosestHead()
         local cam = workspace.CurrentCamera
         if not cam then return nil end
         local vs = cam.ViewportSize
         local cx, cy = vs.X * 0.5, vs.Y * 0.5
+        local origin = cam.CFrame.Position
+        local tz = tonumber(targetZone) or (C.initialZone or 900)
         local best, bestDist = nil, math.huge
-        for _,pl in ipairs(Players:GetPlayers()) do
+        for _, pl in ipairs(Players:GetPlayers()) do
             if pl ~= Players.LocalPlayer then
                 local ch = pl.Character
-                if ch then
-                        local okAlive, aliveRes = pcall(function() return Aimbot.IsAlive(ch) end)
-                        if not okAlive or not aliveRes then continue end
-                        local head = ch:FindFirstChild("Head") or ch:FindFirstChild("HumanoidRootPart")
-                        if head and head.Position then
+                if ch and Aimbot.IsAlive(ch) then
+                    local head = ch:FindFirstChild("Head") or ch:FindFirstChild("HumanoidRootPart")
+                    if head and head.Position then
                         local isTeammate = false
-                        if teamCheckEnabled then
-                            local hrp = head
-                            if hrp and hrp.Name ~= "HumanoidRootPart" then
-                                hrp = head.Parent and head.Parent:FindFirstChild("HumanoidRootPart")
-                            end
-                            if hrp then
-                                local cache = teammateCache[pl]
-                                if cache and cache.hrp == hrp then
-                                    isTeammate = cache.isTeam
-                                else
-                                    local function findLabelNow()
-                                        local ok, found = pcall(function()
-                                            local f = hrp:FindFirstChild("TeammateLabel", true)
-                                            if f then return f end
-                                            if ch then
-                                                f = ch:FindFirstChild("TeammateLabel", true)
-                                                if f then return f end
-                                            end
-                                            local wp = workspace:FindFirstChild(pl.Name)
-                                            if wp then
-                                                f = wp:FindFirstChild("TeammateLabel", true)
-                                                if f then return f end
-                                            end
-                                            return nil
-                                        end)
-                                        if ok and found then return found end
-                                        return nil
-                                    end
-
-                                    local lbl = findLabelNow()
-                                    if not lbl then
-                                        pcall(function()
-                                            if task and task.delay then
-                                                task.delay(1, function()
-                                                    local late = findLabelNow()
-                                                    if late then teammateCache[pl] = { hrp = hrp, isTeam = true } end
-                                                end)
-                                            else
-                                                spawn(function() wait(1) local late = findLabelNow() if late then teammateCache[pl] = { hrp = hrp, isTeam = true } end end)
-                                            end
-                                        end)
-                                        isTeammate = false
-                                    else
-                                        isTeammate = true
-                                        teammateCache[pl] = { hrp = hrp, isTeam = true }
-                                    end
-                                end
-                            end
+                        if teamCheckEnabled and TeamCheck and type(TeamCheck.IsTeammate) == "function" then
+                            isTeammate = TeamCheck.IsTeammate(pl)
                         end
                         if not isTeammate then
                             local p = cam:WorldToViewportPoint(head.Position)
                             if p.Z > 0 then
-                            local occluded = false
-                            if not targetBehindWallsEnabled then
-                                pcall(function()
-                                    local rp = RaycastParams.new()
-                                    rp.FilterType = Enum.RaycastFilterType.Blacklist
-                                    rp.FilterDescendantsInstances = { ch }
-                                    local origin = cam.CFrame.Position
-                                    local direction = head.Position - origin
-                                    local ray = workspace:Raycast(origin, direction, rp)
-                                    if ray and ray.Instance and not ray.Instance:IsDescendantOf(ch) then
-                                        occluded = true
+                                local occluded = (not targetBehindWallsEnabled) and (not isLineOfSightClear(origin, head.Position, ch))
+                                if not occluded then
+                                    local dx = p.X - cx
+                                    local dy = p.Y - cy
+                                    local dist = math.sqrt(dx * dx + dy * dy)
+                                    local worldDist = (head.Position - origin).Magnitude
+                                    local passesZone = (not useTargetZone) or (worldDist <= tz)
+                                    if dist < bestDist and dist <= fovMax and passesZone then
+                                        bestDist = dist
+                                        best = head
                                     end
-                                end)
-                            end
-                            if not occluded then
-                                local dx = p.X - cx
-                                local dy = p.Y - cy
-                                local dist = math.sqrt(dx*dx + dy*dy)
-                                local worldDist = nil
-                                pcall(function() worldDist = (head.Position - cam.CFrame.Position).Magnitude end)
-                                local tz = tonumber(targetZone) or (C.initialZone or 900)
-                                local passesZone = (not useTargetZone) or (worldDist and worldDist <= tz)
-                                if dist < bestDist and dist <= fovMax and passesZone then
-                                    bestDist = dist
-                                    best = head
                                 end
-                            end
                             end
                         end
                     end
@@ -1525,202 +1579,137 @@ do
 
     local aimbotInfo_lastTime = 0
     local _aim_lastTime = nil
-    local function startLoop()
-        if loopConn then return end
-        loopConn = RunService.RenderStepped:Connect(function()
-            local nowDebug = tick()
-            local forceActive = (Aimbot and Aimbot.ForceActive) or false
-            if not leftDown and not forceActive then return end
-            local api = ToggleAPI[C.aimbotToggle]
-            local enabled = api and api.Get and api.Get()
-            if not enabled and not forceActive then return end
-            local cam = workspace.CurrentCamera
-            if not cam then return end
+    local function stepAimbot(stepDt)
+        local forceActive = (Aimbot and Aimbot.ForceActive) or false
+        if not leftDown and not forceActive then return end
+        local api = ToggleAPI[C.aimbotToggle]
+        local enabled = api and api.Get and api.Get()
+        if not enabled and not forceActive then return end
+        local cam = workspace.CurrentCamera
+        if not cam then return end
 
-            local head = findClosestHead()
-            local pApi = ToggleAPI[C.persistentAimbotToggle]
-            local persistentEnabled = pApi and pApi.Get and pApi.Get()
-            local now = tick()
-            if head and head.Position then
-                if persistentEnabled then
-                    persistentTarget = { model = head.Parent, player = Players:GetPlayerFromCharacter(head.Parent), lastPos = head.Position, t = now }
-                    if Aimbot then Aimbot.PersistentTarget = persistentTarget end
-                end
-            else
-                if persistentEnabled and persistentTarget and persistentTarget.model and persistentTarget.model.Parent then
-                    local model = persistentTarget.model
-                    local reacquire = model:FindFirstChild("Head") or model:FindFirstChild("UpperTorso") or model:FindFirstChild("HumanoidRootPart")
-                    if reacquire and reacquire.Position then
-                        head = reacquire
-                        persistentTarget.lastPos = reacquire.Position
-                        persistentTarget.t = now
+        local head = findClosestHead()
+        local pApi = ToggleAPI[C.persistentAimbotToggle]
+        local persistentEnabled = pApi and pApi.Get and pApi.Get()
+        local now = tick()
+        local frameDt = stepDt or (_aim_lastTime and (now - _aim_lastTime)) or (1/60)
+        _aim_lastTime = now
+
+        if head and head.Position then
+            if persistentEnabled then
+                persistentTarget = { model = head.Parent, player = Players:GetPlayerFromCharacter(head.Parent), lastPos = head.Position, t = now }
+                if Aimbot then Aimbot.PersistentTarget = persistentTarget end
+            end
+        else
+            if persistentEnabled and persistentTarget and persistentTarget.model and persistentTarget.model.Parent then
+                local model = persistentTarget.model
+                local reacquire = model:FindFirstChild("Head") or model:FindFirstChild("UpperTorso") or model:FindFirstChild("HumanoidRootPart")
+                if reacquire and reacquire.Position then
+                    head = reacquire
+                    persistentTarget.lastPos = reacquire.Position
+                    persistentTarget.t = now
+                else
+                    local timeout = 3
+                    if persistentTarget.lastPos and (now - (persistentTarget.t or 0) <= timeout) then
+                        head = { Position = persistentTarget.lastPos }
                     else
-                        local timeout = 3 
-                        if persistentTarget.lastPos and (now - (persistentTarget.t or 0) <= timeout) then
-                            head = { Position = persistentTarget.lastPos }
-                        else
-                            persistentTarget = nil
-                            if Aimbot then Aimbot.PersistentTarget = nil end
-                        end
+                        persistentTarget = nil
+                        if Aimbot then Aimbot.PersistentTarget = nil end
                     end
                 end
             end
-            if head and head.Position then
-                local predicted = head.Position
-                local root = head.Parent and (head.Parent:FindFirstChild("HumanoidRootPart") or head.Parent:FindFirstChild("Torso"))
-                local now = tick()
-                local frameDt = 0
-                if _aim_lastTime then frameDt = now - _aim_lastTime end
-                _aim_lastTime = now
-                local estVel = nil
-                if root and root:IsA("BasePart") then
-                    estVel = root.Velocity
-                end
-                local histId = (head.Parent and head.Parent.Name) or tostring(head)
-                local prev = aimHistory[histId]
-                if (not estVel or (estVel and estVel.Magnitude < 0.001)) and prev and prev.pos and prev.t then
-                    local dt = now - prev.t
-                    if dt > 0 and dt <= 0.05 then
-                        estVel = (head.Position - prev.pos) / dt
-                    end
-                end
-                aimHistory[histId] = { pos = head.Position, t = now }
+        end
 
-                if root and root:IsA("BasePart") then
-                    local okDist, dist = pcall(function() return (head.Position - cam.CFrame.Position).Magnitude end)
-                    local travel = (type(projSpeedLocal) == "number" and projSpeedLocal) or 900
-                    if okDist and dist and travel and travel > 0 then
-                        local tt = dist / travel
-                        if estVel and aimPredictionEnabled then
-                            local dir = (head.Position - cam.CFrame.Position)
-                            local dirUnit = (dir.Magnitude > 0) and (dir / dir.Magnitude) or Vector3.new(0,0,0)
-                            local forwardComp = estVel:Dot(dirUnit)
-                            local lateral = estVel - dirUnit * forwardComp
-                            local lateralMag = lateral.Magnitude
-                            local leadFactor = 1
-                            if tt < 0.04 then
-                                leadFactor = 0
-                            elseif tt < 0.12 then
-                                leadFactor = (tt - 0.04) / (0.12 - 0.04)
-                            else
-                                leadFactor = 1
-                            end
-                            predicted = predicted + lateral * tt * leadScaleLocal * leadFactor
-                        end
-                    end
-                end
-
-                local okP, p = pcall(function() return cam:WorldToViewportPoint(predicted) end)
-                if not okP or not p then p = nil end
-                if (leftDown or forceActive) and persistentEnabled and p and p.Z and p.Z <= 0 then
-                    local mousePos = UserInputService:GetMouseLocation()
-                    local moveX = p.X - mousePos.X
-                    local moveY = p.Y - mousePos.Y
-                    mousemoverel(moveX, moveY)
-                end
-                if (leftDown or forceActive) and p and p.Z and p.Z > 0 then
-                    local mousePos = UserInputService:GetMouseLocation()
-                    local dx = p.X - mousePos.X
-                    local dy = p.Y - mousePos.Y
-                    if smoothingEnabled then
-                        local dist = math.sqrt(dx*dx + dy*dy)
-                        if dist > 0.5 then
-                            local fpsScale = 1
-                            if frameDt and frameDt > 0 then
-                                local raw = 60 * frameDt
-                                local scale = math.sqrt(raw)
-                                if scale < 0.9 then scale = 0.9 end
-                                if scale > 2 then scale = 2 end
-                                fpsScale = scale
-                            end
-                            local sv = tonumber(smoothingValue) or 1
-                            if sv <= 0 then sv = 1 end
-                            aimAccumX = aimAccumX + (dx / sv)
-                            aimAccumY = aimAccumY + (dy / sv)
-                            local toMoveX = 0
-                            local toMoveY = 0
-                            if aimAccumX >= 1 then
-                                toMoveX = math.floor(aimAccumX)
-                                aimAccumX = aimAccumX - toMoveX
-                            elseif aimAccumX <= -1 then
-                                toMoveX = math.ceil(aimAccumX)
-                                aimAccumX = aimAccumX - toMoveX
-                            end
-                            if aimAccumY >= 1 then
-                                toMoveY = math.floor(aimAccumY)
-                                aimAccumY = aimAccumY - toMoveY
-                            elseif aimAccumY <= -1 then
-                                toMoveY = math.ceil(aimAccumY)
-                                aimAccumY = aimAccumY - toMoveY
-                            end
-                            if toMoveX ~= 0 or toMoveY ~= 0 then
-                                toMoveX = math.clamp(toMoveX * fpsScale, -150, 150)
-                                toMoveY = math.clamp(toMoveY * fpsScale, -150, 150)
-                                mousemoverel(toMoveX, toMoveY)
-                            end
-                        end
-                    else
-                        mousemoverel(dx, dy)
-                    end
-                    if debugModeEnabled and aimbotInfoLabel and (now - (aimbotInfo_lastTime or 0) >= 0.2) then
-                        aimbotInfo_lastTime = now
-                        local okInfo, info = pcall(function()
-                            local info = "Aimbot: "
-                            if head and head.Position then
-                                local okWorld, worldDist = pcall(function() return (head.Position - cam.CFrame.Position).Magnitude end)
-                                local okP2, vp = pcall(function() return cam:WorldToViewportPoint(head.Position) end)
-                                local screenDist = 0
-                                if okP2 and vp then
-                                    local vs = cam.ViewportSize
-                                    local cx, cy = vs.X * 0.5, vs.Y * 0.5
-                                    local dx2 = vp.X - cx
-                                    local dy2 = vp.Y - cy
-                                    screenDist = math.sqrt(dx2*dx2 + dy2*dy2)
-                                end
-                                local occluded = false
-                                pcall(function()
-                                    local rp = RaycastParams.new()
-                                    rp.FilterType = Enum.RaycastFilterType.Blacklist
-                                    rp.FilterDescendantsInstances = { head.Parent }
-                                    local origin = cam.CFrame.Position
-                                    local direction = head.Position - origin
-                                    local ray = workspace:Raycast(origin, direction, rp)
-                                    if ray and ray.Instance and not ray.Instance:IsDescendantOf(head.Parent) then occluded = true end
-                                end)
-                                local isTeam = false
-                                pcall(function()
-                                    if TeamCheck and type(TeamCheck.IsTeammate) == "function" then
-                                        local pl = Players:GetPlayerFromCharacter(head.Parent)
-                                        isTeam = pl and TeamCheck.IsTeammate(pl) or false
-                                    end
-                                end)
-                                local name = (head.Parent and head.Parent.Name) or "model"
-                                info = info .. string.format("Target=%s | screen=%.1f | world=%.1f | tz=%.1f | fov=%.1f | useTZ=%s | occluded=%s | team=%s", name, screenDist or 0, (worldDist or 0), (targetZone or 0), (fovMax or 0), (useTargetZone and "Y" or "N"), (occluded and "Y" or "N"), (isTeam and "Y" or "N"))
-                            else
-                                info = info .. string.format("no target | tz=%.1f | fov=%.1f | useTZ=%s", (targetZone or 0), (fovMax or 0), (useTargetZone and "Y" or "N"))
-                            end
-                            return info
-                        end)
-                        if okInfo and info and aimbotInfoLabel then pcall(function() aimbotInfoLabel.Set(info) end) end
-                    end
+        if head and head.Position then
+            local predicted = head.Position
+            local root = head.Parent and (head.Parent:FindFirstChild("HumanoidRootPart") or head.Parent:FindFirstChild("Torso"))
+            local estVel = nil
+            if root and root:IsA("BasePart") then
+                estVel = root.AssemblyLinearVelocity or root.Velocity
+            end
+            local histId = (head.Parent and head.Parent.Name) or tostring(head)
+            local prev = aimHistory[histId]
+            if (not estVel or estVel.Magnitude < 0.001) and prev and prev.pos and prev.t then
+                local dt = now - prev.t
+                if dt > 0 and dt <= 0.05 then
+                    estVel = (head.Position - prev.pos) / dt
                 end
             end
-            if drawCircle and drawEnabled then
-                pcall(function()
-                    local vs = cam.ViewportSize
-                    drawCircle.Position = Vector2.new(vs.X * 0.5, vs.Y * 0.5)
-                    drawCircle.Radius = fovMax
-                    drawCircle.Visible = true
+            aimHistory[histId] = { pos = head.Position, t = now }
+
+            if aimPredictionEnabled and estVel and root and root:IsA("BasePart") then
+                local travel = getWeaponProjectileSpeed()
+                if travel and travel > 0 then
+                    local dir = head.Position - cam.CFrame.Position
+                    local dist = dir.Magnitude
+                    local tt = dist / travel
+                    local dirUnit = (dist > 0) and (dir / dist) or Vector3.zero
+                    local lateral = estVel - dirUnit * estVel:Dot(dirUnit)
+                    local leadFactor = (tt < 0.04 and 0) or (tt < 0.12 and ((tt - 0.04) / 0.08)) or 1
+                    predicted = predicted + lateral * tt * leadScaleLocal * leadFactor
+                end
+            end
+
+            applyAimRotation(predicted, frameDt, persistentEnabled)
+
+            if debugModeEnabled and aimbotInfoLabel and (now - (aimbotInfo_lastTime or 0) >= 0.2) then
+                aimbotInfo_lastTime = now
+                local okInfo, info = pcall(function()
+                    local infoStr = "Aimbot: "
+                    if head and head.Position then
+                        local worldDist = (head.Position - cam.CFrame.Position).Magnitude
+                        local okP2, vp = pcall(function() return cam:WorldToViewportPoint(head.Position) end)
+                        local screenDist = 0
+                        if okP2 and vp then
+                            local vs = cam.ViewportSize
+                            local dx2 = vp.X - vs.X * 0.5
+                            local dy2 = vp.Y - vs.Y * 0.5
+                            screenDist = math.sqrt(dx2 * dx2 + dy2 * dy2)
+                        end
+                        local occluded = head.Parent and (not isLineOfSightClear(cam.CFrame.Position, head.Position, head.Parent)) or false
+                        local isTeam = false
+                        if TeamCheck and type(TeamCheck.IsTeammate) == "function" and head.Parent then
+                            local pl = Players:GetPlayerFromCharacter(head.Parent)
+                            isTeam = pl and TeamCheck.IsTeammate(pl) or false
+                        end
+                        local name = (head.Parent and head.Parent.Name) or "model"
+                        infoStr = infoStr .. string.format("Target=%s | screen=%.1f | world=%.1f | tz=%.1f | fov=%.1f | useTZ=%s | occluded=%s | team=%s", name, screenDist or 0, (worldDist or 0), (targetZone or 0), (fovMax or 0), (useTargetZone and "Y" or "N"), (occluded and "Y" or "N"), (isTeam and "Y" or "N"))
+                    else
+                        infoStr = infoStr .. string.format("no target | tz=%.1f | fov=%.1f | useTZ=%s", (targetZone or 0), (fovMax or 0), (useTargetZone and "Y" or "N"))
+                    end
+                    return infoStr
                 end)
-            elseif drawCircle then
-                pcall(function() drawCircle.Visible = false end)
+                if okInfo and info and aimbotInfoLabel then pcall(function() aimbotInfoLabel.Set(info) end) end
             end
-        end)
+        end
+
+        if drawCircle and drawEnabled then
+            pcall(function()
+                local vs = cam.ViewportSize
+                drawCircle.Position = Vector2.new(vs.X * 0.5, vs.Y * 0.5)
+                drawCircle.Radius = fovMax
+                drawCircle.Visible = true
+            end)
+        elseif drawCircle then
+            pcall(function() drawCircle.Visible = false end)
+        end
+    end
+
+    local function startLoop()
+        if loopActive then return end
+        loopActive = true
+        _aim_lastTime = nil
+        local cc = getCameraController()
+        local priority = (cc and type(cc.GetRenderstepPriority) == "function" and (cc:GetRenderstepPriority() - 1)) or 199
+        pcall(function() RunService:UnbindFromRenderStep(AIMBOT_BIND_NAME) end)
+        RunService:BindToRenderStep(AIMBOT_BIND_NAME, priority, stepAimbot)
     end
 
     local function stopLoop()
-        safeDisconnect(loopConn)
-        loopConn = nil
+        if not loopActive then return end
+        loopActive = false
+        _aim_lastTime = nil
+        pcall(function() RunService:UnbindFromRenderStep(AIMBOT_BIND_NAME) end)
     end
 
     inputConnBegin = UserInputService.InputBegan:Connect(function(input, gameProcessed)
@@ -1745,7 +1734,8 @@ do
     RegisterUnload(function()
         safeDisconnect(inputConnBegin)
         safeDisconnect(inputConnEnd)
-        safeDisconnect(loopConn)
+        stopLoop()
+        safeDisconnect(fovDrawConn)
         if drawCircle and drawCircle.Remove then pcall(function() drawCircle:Remove() end) end
         if playerRemoveConn and playerRemoveConn.Disconnect then pcall(function() playerRemoveConn:Disconnect() end) end
         for p,_ in pairs(teammateCache) do teammateCache[p] = nil end

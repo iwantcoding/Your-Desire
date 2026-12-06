@@ -24,7 +24,7 @@ local SliderAPI = setmetatable({}, { __mode = "k" })
 local ButtonAPI = setmetatable({}, { __mode = "k" })
 local ColorPickerAPI = setmetatable({}, { __mode = "k" })
 local NotificationAPI 
-local RefactorHelpers = {}
+local UIHelpers = {}
 local UI = {}
 
 --------------------------------------------------------------------------
@@ -339,7 +339,7 @@ local function RefreshRegisteredThemed()
     end)
 end
 
-function RefactorHelpers.refreshControlTheme(apiRegistry, callbackName)
+function UIHelpers.refreshControlTheme(apiRegistry, callbackName)
     for _, api in pairs(apiRegistry) do
         if type(api) == "table" and type(api.Set) == "function" and type(api.Get) == "function" then
             local value = api.Get()
@@ -354,7 +354,7 @@ function RefactorHelpers.refreshControlTheme(apiRegistry, callbackName)
     end
 end
 
-function RefactorHelpers.refreshDropdownTheme()
+function UIHelpers.refreshDropdownTheme()
     for _, api in pairs(DropdownAPI) do
         if type(api) == "table" and type(api.Set) == "function" and type(api.Get) == "function" then
             local selected = api.Get()
@@ -370,10 +370,10 @@ do
     ApplyTheme = function(name)
         applyThemeColors(name)
         RefreshRegisteredThemed()
-        RefactorHelpers.refreshControlTheme(ToggleAPI, "OnToggle")
-        RefactorHelpers.refreshControlTheme(SliderAPI, "OnChange")
-        RefactorHelpers.refreshControlTheme(ColorPickerAPI, "OnChange")
-        RefactorHelpers.refreshDropdownTheme()
+        UIHelpers.refreshControlTheme(ToggleAPI, "OnToggle")
+        UIHelpers.refreshControlTheme(SliderAPI, "OnChange")
+        UIHelpers.refreshControlTheme(ColorPickerAPI, "OnChange")
+        UIHelpers.refreshDropdownTheme()
     end
 end
 
@@ -400,7 +400,7 @@ end
 -- ** Helper functions start here
 
 
-function RefactorHelpers.makeTabWarningHandler(page, warningText)
+function UIHelpers.makeTabWarningHandler(page, warningText)
     local warningOverlay = nil
     local function showWarning()
         if not warningText or type(warningText) ~= "string" then return end
@@ -489,7 +489,7 @@ function RefactorHelpers.makeTabWarningHandler(page, warningText)
     return showWarning
 end
 
-function RefactorHelpers.makeTabColumn(page, name, layoutOrder, headerText, headerOrder)
+function UIHelpers.makeTabColumn(page, name, layoutOrder, headerText, headerOrder)
     local column = Instance.new("Frame")
     column.Name = name
     column.Size = UDim2.new(1, 0, 0, 0)
@@ -530,7 +530,7 @@ function RefactorHelpers.makeTabColumn(page, name, layoutOrder, headerText, head
     return column
 end
 
-function RefactorHelpers.makeCustomTabColumn(page, colName, size, pos, headerText)
+function UIHelpers.makeCustomTabColumn(page, colName, size, pos, headerText)
     local column = Instance.new("Frame")
     column.Name = colName or "Col"
     column.Size = size or UDim2.new(0.5, -12, 1, -12)
@@ -560,7 +560,7 @@ function RefactorHelpers.makeCustomTabColumn(page, colName, size, pos, headerTex
     return column
 end
 
-function RefactorHelpers.makeTabButton(name, parent)
+function UIHelpers.makeTabButton(name, parent)
     local button = Instance.new("TextButton")
     local corner = Instance.new("UICorner")
     corner.CornerRadius = UDim.new(0, 6)
@@ -616,7 +616,7 @@ function RefactorHelpers.makeTabButton(name, parent)
     return button
 end
 
-function RefactorHelpers.makeTabPage(name, parent)
+function UIHelpers.makeTabPage(name, parent)
     local page = Instance.new("Frame")
     page.Name = name .. "Page"
     page.Size = UDim2.new(1,0,1,0)
@@ -644,7 +644,7 @@ function RefactorHelpers.makeTabPage(name, parent)
     return page
 end
 
-function RefactorHelpers.connectTabButton(button, page, onSelect, showWarning)
+function UIHelpers.connectTabButton(button, page, onSelect, showWarning)
     button.MouseButton1Click:Connect(function()
         local mousePos = UserInputService:GetMouseLocation()
         local x = math.clamp(mousePos.X - button.AbsolutePosition.X, 0, button.AbsoluteSize.X)
@@ -706,15 +706,15 @@ end
 -- ** makeTab
 
 local function makeTab(name, tabsParent, pagesParent, onSelect, colHeaders, warningText)
-    local btn = RefactorHelpers.makeTabButton(name, tabsParent)
-    local page = RefactorHelpers.makeTabPage(name, pagesParent)
-    local showWarning = RefactorHelpers.makeTabWarningHandler(page, warningText)
-    RefactorHelpers.connectTabButton(btn, page, onSelect, showWarning)
+    local btn = UIHelpers.makeTabButton(name, tabsParent)
+    local page = UIHelpers.makeTabPage(name, pagesParent)
+    local showWarning = UIHelpers.makeTabWarningHandler(page, warningText)
+    UIHelpers.connectTabButton(btn, page, onSelect, showWarning)
 
 -- ** Col Stuff
 
-    local leftCol = RefactorHelpers.makeTabColumn(page, "LeftCol", 0, colHeaders and colHeaders.Left, 0)
-    local rightCol = RefactorHelpers.makeTabColumn(page, "RightCol", 2, colHeaders and colHeaders.Right, 1)
+    local leftCol = UIHelpers.makeTabColumn(page, "LeftCol", 0, colHeaders and colHeaders.Left, 0)
+    local rightCol = UIHelpers.makeTabColumn(page, "RightCol", 2, colHeaders and colHeaders.Right, 1)
 
     -- ** Horizontal divider between cols
     local divider = Instance.new("Frame")
@@ -734,7 +734,7 @@ local function makeTab(name, tabsParent, pagesParent, onSelect, colHeaders, warn
         LeftCol = leftCol,
         RightCol = rightCol,
         MakeCol = function(colName, size, pos, headerText)
-            return RefactorHelpers.makeCustomTabColumn(page, colName, size, pos, headerText)
+            return UIHelpers.makeCustomTabColumn(page, colName, size, pos, headerText)
         end,
     }
 
@@ -1611,7 +1611,7 @@ end
 
 
 -- ** makeKeyBindButton
-function RefactorHelpers.bindKeybindContextMenu(frame, button, userInputService, isDisabled, toggleDisabled)
+function UIHelpers.bindKeybindContextMenu(frame, button, userInputService, isDisabled, toggleDisabled)
     local popup, popupConn, leaveConn
     local function closePopup()
         if popupConn and typeof(popupConn) == "RBXScriptConnection" then popupConn:Disconnect() end
@@ -1848,7 +1848,7 @@ local function makeKeyBindButton(parent, title, defaultKey)
 
     startKeyListener(current)
 
-    RefactorHelpers.bindKeybindContextMenu(frame, btn, UserInputService, isDisabled, toggleDisabled)
+    UIHelpers.bindKeybindContextMenu(frame, btn, UserInputService, isDisabled, toggleDisabled)
 
     KeybindAPI[frame].SetDisabledAppearance = function(disabled)
         if disabled then
@@ -3878,7 +3878,7 @@ UI.Notification = NotificationAPI
 -------------- Break --------------------
 
 local UnloadHandlers = {}
-RefactorHelpers.isUnloading = false
+UIHelpers.isUnloading = false
 local function RegisterUnload(fn)
     if type(fn) == "function" then
         table.insert(UnloadHandlers, fn)
@@ -3886,8 +3886,8 @@ local function RegisterUnload(fn)
 end
 
 local function RunUnload()
-    if RefactorHelpers.isUnloading then return end
-    RefactorHelpers.isUnloading = true
+    if UIHelpers.isUnloading then return end
+    UIHelpers.isUnloading = true
 
     for _, fn in ipairs(UnloadHandlers) do
         local ok, err = pcall(fn)
