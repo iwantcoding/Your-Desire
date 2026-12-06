@@ -3789,7 +3789,7 @@ local function buildAllCategories()
         Controls.useLightningIntensityToggle = visC.addToggle("Use Lightning Intensity", "customization.useLightningIntensity", false, "Applies the lighting intensity slider to brighten or darken the world.")
         Controls.lightningIntensitySlider = visC.addSlider("Lightning Intensity", 1, 200, "customization.lightningIntensity", 100)
 
-        local sk = createCard(customCat, "Skin Unlocker", "Unlock client-side cosmetics and persist equipped choices")
+        local sk = createCard(customCat, "Skin Unlocker", "Unlock client-side cosmetics and persist equipped choices. I'm not sure if it's undetectable, use with caution.")
         Controls.skinsPersistToggle = sk.addToggle("Skins Persist", "customization.skinsPersist", false, "Saves locally equipped cosmetics and re-applies them on load.")
         Controls.unlockSkinsToggle = sk.addToggle("Unlock Skins", "customization.unlockSkins", false, "Unlocks all weapon skins client-side.")
         Controls.unlockWrapsToggle = sk.addToggle("Unlock Wraps", "customization.unlockWraps", false, "Unlocks all weapon wraps client-side.")

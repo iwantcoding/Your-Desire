@@ -4,7 +4,7 @@
 --  DM on Discord for requests: kazekan_.
 -- ────────────────────────────────────────────────────────────────────
 
-local canUse = false
+local canUse = true
 
 if not canUse then
     warn("Your Desire is temporarily down and does not work, please wait for an update before trying again")
