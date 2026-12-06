@@ -14,8 +14,6 @@
 
 2. Asking for updates in the Discord server won't get you anywhere, so don't waste your time doing that.
 
-3. As of now, I stopped updating this script, if you need new stuff add it yourself
-
 ```
 -- ScriptBlox page:
 https://scriptblox.com/script/RIVALS-Your-Desire-85438
