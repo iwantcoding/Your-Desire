@@ -4,8 +4,18 @@
 --  DM on Discord for requests: kazekan_.
 -- ────────────────────────────────────────────────────────────────
 
-local Icons = ...
+local Icons, envAPI = ...
 assert(type(Icons) == "table", "[YourDesire] UI.lua expected Icons table")
+
+local readfileLocal = (type(envAPI) == "table" and envAPI.readfile) or (type(readfile) == "function" and readfile) or nil
+local isfileLocal = (type(envAPI) == "table" and envAPI.isfile) or (type(isfile) == "function" and isfile) or nil
+local writefileLocal = (type(envAPI) == "table" and envAPI.writefile) or (type(writefile) == "function" and writefile) or nil
+local gethuiLocal = (type(envAPI) == "table" and envAPI.gethui) or (type(gethui) == "function" and gethui) or nil
+
+if type(setfenv) == "function" and type(getfenv) == "function" and rawget(getfenv(1), "hookfunction") ~= nil then
+    local renv = (type(getrenv) == "function" and getrenv()) or _G
+    setfenv(1, setmetatable({}, { __index = renv }))
+end
 
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
@@ -40,6 +50,12 @@ local UIHelpers = {
 ---------------------------------------------------------------------------
 
 local function getGuiParent()
+    if gethuiLocal then
+        local okHui, hui = pcall(gethuiLocal)
+        if okHui and hui then
+            return hui
+        end
+    end
     local ok = pcall(function()
         return CoreGui.Name
     end)
@@ -257,13 +273,13 @@ local DEFAULT_PROFILE = "Default"
 local SAVE_DEBOUNCE_SECONDS = 0.35
 
 local function readJsonFile(path)
-    if type(readfile) ~= "function" then
+    if type(readfileLocal) ~= "function" then
         return nil
     end
-    if type(isfile) == "function" and not isfile(path) then
+    if type(isfileLocal) == "function" and not isfileLocal(path) then
         return nil
     end
-    local ok, raw = pcall(readfile, path)
+    local ok, raw = pcall(readfileLocal, path)
     if not ok or type(raw) ~= "string" or raw == "" then
         return nil
     end
@@ -277,7 +293,7 @@ local function readJsonFile(path)
 end
 
 local function writeJsonFile(path, tbl)
-    if type(writefile) ~= "function" then
+    if type(writefileLocal) ~= "function" then
         return false, "writefile is unavailable"
     end
     local encOk, encoded = pcall(function()
@@ -286,7 +302,7 @@ local function writeJsonFile(path, tbl)
     if not encOk then
         return false, encoded
     end
-    local writeOk, err = pcall(writefile, path, encoded)
+    local writeOk, err = pcall(writefileLocal, path, encoded)
     if not writeOk then
         return false, err
     end
@@ -3653,6 +3669,7 @@ local function buildAllCategories()
         local autoRight
         Controls.autoShootToggle, autoRight = other.addToggle("Auto-Shoot", "combat.autoShoot", false, "Shoots automatically when an enemy is in your crosshair.")
         Controls.enableAutoShootKeybind = other.addInlineKeybind(autoRight, "Auto-Shoot Keybind", "combat.enableAutoShootKey", Enum.KeyCode.Y)
+        Controls.magicBulletToggle = other.addToggle("Magic Bullet", "combat.magicBullet", false, "Redirects shots to the closest enemy head without needing them in view.")
     end
 
     -- ** RAGE ** --

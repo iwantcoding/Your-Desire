@@ -19,7 +19,7 @@ https://scriptblox.com/script/RIVALS-Your-Desire-85438
 
 ```Lua
 -- Loadstring:
-loadstring(game:HttpGet("https://raw.githubusercontent.com/kxtsuishimfr/Your-Desire/main/src/YourDesire.cc"))(true)
+loadstring(game:HttpGet("https://raw.githubusercontent.com/kxtsuishimfr/Your-Desire/main/src/YourDesire.lua"))(true)
 ```
 
 ```

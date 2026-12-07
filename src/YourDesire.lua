@@ -11,15 +11,50 @@ if not canUse then
     return
 end
 
+local isfileLocal = type(isfile) == "function" and isfile or nil
+local readfileLocal = type(readfile) == "function" and readfile or nil
+local loadstringLocal = type(loadstring) == "function" and loadstring or nil
+local setfenvLocal = type(setfenv) == "function" and setfenv or nil
+local getrenvLocal = type(getrenv) == "function" and getrenv or nil
+
+local envAPI = {
+    isfile = isfileLocal,
+    readfile = readfileLocal,
+    writefile = type(writefile) == "function" and writefile or nil,
+    gethui = type(gethui) == "function" and gethui or nil,
+    Drawing = Drawing,
+    mousemoverel = type(mousemoverel) == "function" and mousemoverel or nil,
+    mouse1press = type(mouse1press) == "function" and mouse1press or nil,
+    mouse1release = type(mouse1release) == "function" and mouse1release or nil,
+    request = (type(http_request) == "function" and http_request)
+        or (type(request) == "function" and request)
+        or (type(syn) == "table" and type(syn.request) == "function" and syn.request)
+        or (type(fluxus) == "table" and type(fluxus.request) == "function" and fluxus.request)
+        or (type(http) == "table" and type(http.request) == "function" and http.request)
+        or nil,
+    hookfunction = type(hookfunction) == "function" and hookfunction or nil,
+    hookmetamethod = type(hookmetamethod) == "function" and hookmetamethod or nil,
+    getnamecallmethod = type(getnamecallmethod) == "function" and getnamecallmethod or nil,
+    newcclosure = type(newcclosure) == "function" and newcclosure or nil,
+    getconnections = type(getconnections) == "function" and getconnections or nil,
+}
+
+local renv = (getrenvLocal and getrenvLocal()) or _G
+local cleanEnv = setmetatable({}, { __index = renv })
+
+if setfenvLocal then
+    setfenvLocal(1, cleanEnv)
+end
+
 local MODE = "Online" -- "Online" | "Offline"
 
 local GITHUB_BASE = "https://raw.githubusercontent.com/iwantcoding/Your-Desire/main/src/"
 local LOCAL_BASE = "YourDesire/"
 local DEV_CONFIG_FILE = "YourDesire.dev.json"
 
-if type(isfile) == "function" and type(readfile) == "function" and isfile(DEV_CONFIG_FILE) then
+if isfileLocal and readfileLocal and isfileLocal(DEV_CONFIG_FILE) then
     local ok, devConfig = pcall(function()
-        return game:GetService("HttpService"):JSONDecode(readfile(DEV_CONFIG_FILE))
+        return game:GetService("HttpService"):JSONDecode(readfileLocal(DEV_CONFIG_FILE))
     end)
     if ok and type(devConfig) == "table" and devConfig.forceOffline == true then
         MODE = "Offline"
@@ -29,12 +64,12 @@ end
 local function fetchSource(fileName)
     if MODE == "Offline" then
         assert(
-            type(isfile) == "function" and type(readfile) == "function",
+            isfileLocal and readfileLocal,
             "[YourDesire] Your executor doesn't support readfile/isfile, offline mode will not work"
         )
         local path = LOCAL_BASE .. fileName
-        assert(isfile(path), "[YourDesire] Offline file not found in workspace: " .. path)
-        return readfile(path)
+        assert(isfileLocal(path), "[YourDesire] Offline file not found in workspace: " .. path)
+        return readfileLocal(path)
     elseif MODE == "Online" then
         return game:HttpGet(GITHUB_BASE .. fileName)
     else
@@ -46,9 +81,12 @@ local function loadChunk(fileName)
     local src = fetchSource(fileName)
     assert(type(src) == "string" and #src > 0, "[YourDesire] Empty source for " .. fileName)
 
-    local fn, err = loadstring(src, "@" .. fileName)
+    local fn, err = loadstringLocal(src, "@" .. fileName)
     if not fn then
         error("[YourDesire] Syntax error in " .. fileName .. ": " .. tostring(err), 2)
+    end
+    if setfenvLocal then
+        setfenvLocal(fn, cleanEnv)
     end
     return fn
 end
@@ -59,8 +97,8 @@ local Icons = iconsChunk()
 assert(type(Icons) == "table", "[YourDesire] Icons.lua did not return an Icons table")
 
 local uiChunk = loadChunk("UI.lua")
-local UI = uiChunk(Icons)
+local UI = uiChunk(Icons, envAPI)
 assert(type(UI) == "table", "[YourDesire] UI.lua did not return a UI table")
 
 local mainChunk = loadChunk("Main.lua")
-mainChunk(UI)
+mainChunk(UI, envAPI)

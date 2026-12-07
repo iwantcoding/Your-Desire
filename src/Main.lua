@@ -1,6 +1,27 @@
 -- ─────────────── ✦ Rivals - Your Desire (Main) ✦ ───────────────
-local UI = ...
+local UI, envAPI = ...
 assert(type(UI) == "table", "[YourDesire/Main] Expected UI table from launcher")
+
+local Drawing = (type(envAPI) == "table" and envAPI.Drawing) or Drawing
+local mousemoverel = (type(envAPI) == "table" and envAPI.mousemoverel) or (type(mousemoverel) == "function" and mousemoverel) or nil
+local mouse1press = (type(envAPI) == "table" and envAPI.mouse1press) or (type(mouse1press) == "function" and mouse1press) or nil
+local mouse1release = (type(envAPI) == "table" and envAPI.mouse1release) or (type(mouse1release) == "function" and mouse1release) or nil
+local requestLocal = (type(envAPI) == "table" and envAPI.request)
+    or (type(http_request) == "function" and http_request)
+    or (type(request) == "function" and request)
+    or (type(syn) == "table" and type(syn.request) == "function" and syn.request)
+    or (type(fluxus) == "table" and type(fluxus.request) == "function" and fluxus.request)
+    or (type(http) == "table" and type(http.request) == "function" and http.request)
+    or nil
+local hookfunction = (type(envAPI) == "table" and envAPI.hookfunction) or (type(hookfunction) == "function" and hookfunction) or nil
+local hookmetamethod = (type(envAPI) == "table" and envAPI.hookmetamethod) or (type(hookmetamethod) == "function" and hookmetamethod) or nil
+local getnamecallmethod = (type(envAPI) == "table" and envAPI.getnamecallmethod) or (type(getnamecallmethod) == "function" and getnamecallmethod) or nil
+local newcclosure = (type(envAPI) == "table" and envAPI.newcclosure) or (type(newcclosure) == "function" and newcclosure) or nil
+
+if type(setfenv) == "function" and type(getfenv) == "function" and rawget(getfenv(1), "hookfunction") ~= nil then
+    local renv = (type(getrenv) == "function" and getrenv()) or _G
+    setfenv(1, setmetatable({}, { __index = renv }))
+end
 local C = UI.Controls
 
 local Players = game:GetService("Players")
@@ -86,11 +107,11 @@ do
         if not rawName or type(rawName) ~= "string" then return rawName end
         ensureGameModules()
 
-        if itemLibrary and type(itemLibrary.Items) == "table" and itemLibrary.Items[rawName] then
+        if itemLibrary and type(itemLibrary.Items) == "table" and rawget(itemLibrary.Items, rawName) then
             return rawName
         end
         if cosmeticLibrary and type(cosmeticLibrary.Cosmetics) == "table" then
-            local cos = cosmeticLibrary.Cosmetics[rawName]
+            local cos = rawget(cosmeticLibrary.Cosmetics, rawName)
             if type(cos) == "table" and type(cos.ItemName) == "string" then
                 return cos.ItemName
             end
@@ -128,7 +149,7 @@ do
         if not weaponName or type(weaponName) ~= "string" then return nil end
         ensureGameModules()
         if itemLibrary and type(itemLibrary.Items) == "table" then
-            return itemLibrary.Items[weaponName]
+            return rawget(itemLibrary.Items, weaponName)
         end
         return nil
     end
@@ -3387,12 +3408,7 @@ end
 
 task.spawn(function()
     local url = "https://your-desire.vercel.app/api/changeLogs.js"
-    local reqfn = (type(http_request) == "function" and http_request)
-        or (type(request) == "function" and request)
-        or (type(syn) == "table" and type(syn.request) == "function" and syn.request)
-        or (type(fluxus) == "table" and type(fluxus.request) == "function" and fluxus.request)
-        or (type(http) == "table" and type(http.request) == "function" and http.request)
-        or nil
+    local reqfn = requestLocal
 
     local body = nil
     if reqfn then
@@ -4280,6 +4296,247 @@ do
 end
 
 -- ** Skin Unlocker Logic Ends Here ** --
+
+
+---------------------------------------------------------------------------
+
+-- ** Magic Bullet Logic Starts Here ** --
+do
+    local toggleApi = ToggleAPI[C.magicBulletToggle]
+    local aimbotApi = ToggleAPI[C.aimbotToggle]
+    local teamApi = ToggleAPI[C.teamCheckToggle]
+
+    local enabled = toggleApi and toggleApi.Get() or false
+    local unloaded = false
+
+    local utilityMod, fighterControllerMod
+    local hookedFns = {}
+    local hookedEntries = {}
+    local hookLoopConn = nil
+
+    local KEY_ORIGIN = utf8.char(0)
+    local KEY_AIM = utf8.char(1)
+    local KEY_HIT_PART = utf8.char(2)
+    local KEY_HIT_OFFSET = utf8.char(3)
+
+    local HOOK_METHOD_NAMES = { "StartShooting", "FinishAiming" }
+
+    local function ensureModules()
+        if not utilityMod then
+            pcall(function()
+                local modules = ReplicatedStorage:FindFirstChild("Modules")
+                local util = modules and modules:FindFirstChild("Utility")
+                if util then utilityMod = require(util) end
+            end)
+        end
+        if not fighterControllerMod then
+            pcall(function()
+                local ps = player and player:FindFirstChild("PlayerScripts")
+                local controllers = ps and ps:FindFirstChild("Controllers")
+                local fc = controllers and controllers:FindFirstChild("FighterController")
+                if fc then fighterControllerMod = require(fc) end
+            end)
+        end
+        return utilityMod ~= nil
+    end
+
+    local function getTargetPart(pl)
+        if fighterControllerMod and type(fighterControllerMod.GetFighter) == "function" then
+            local ok, fighter = pcall(fighterControllerMod.GetFighter, fighterControllerMod, pl)
+            if ok and type(fighter) == "table" and type(fighter.Entity) == "table" then
+                local entity = fighter.Entity
+                local alive = type(entity.IsAlive) == "function" and entity:IsAlive()
+                local inWorld = type(entity.IsInWorld) ~= "function" or entity:IsInWorld()
+                if alive and inWorld then
+                    return entity.Head or entity.RootPart
+                end
+                return nil
+            end
+        end
+
+        local ch = pl.Character
+        local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+        if ch and hum and hum.Health > 0 then
+            return ch:FindFirstChild("Head") or ch:FindFirstChild("HumanoidRootPart")
+        end
+        return nil
+    end
+
+    local function findBestTargetPart()
+        local cam = Workspace.CurrentCamera
+        if not cam then return nil end
+
+        local camPos = cam.CFrame.Position
+        local vs = cam.ViewportSize
+        local cx, cy = vs.X * 0.5, vs.Y * 0.5
+        local checkTeam = teamApi and teamApi.Get() or false
+
+        local bestScreenPart, bestScreenDist = nil, math.huge
+        local bestWorldPart, bestWorldDist = nil, math.huge
+
+        for _, pl in ipairs(Players:GetPlayers()) do
+            if pl ~= player then
+                local isTeammate = checkTeam and TeamCheck and type(TeamCheck.IsTeammate) == "function" and TeamCheck.IsTeammate(pl)
+                if not isTeammate then
+                    local part = getTargetPart(pl)
+                    if part then
+                        local pos = part.Position
+                        local worldDist = (pos - camPos).Magnitude
+                        if worldDist < bestWorldDist then
+                            bestWorldDist = worldDist
+                            bestWorldPart = part
+                        end
+
+                        local vp, onScreen = cam:WorldToViewportPoint(pos)
+                        if onScreen and vp.Z > 0 then
+                            local screenDist = math.sqrt((vp.X - cx) ^ 2 + (vp.Y - cy) ^ 2)
+                            if screenDist < bestScreenDist then
+                                bestScreenDist = screenDist
+                                bestScreenPart = part
+                            end
+                        end
+                    end
+                end
+            end
+        end
+
+        return bestScreenPart or bestWorldPart
+    end
+
+    local function patchCameraData(cameraData, targetPart)
+        local cam = Workspace.CurrentCamera
+        local originPos = cam and cam.CFrame.Position or targetPart.Position
+
+        if type(utilityMod.DecodeCFrame) == "function" and cameraData[KEY_ORIGIN] ~= nil then
+            local okDec, decoded = pcall(utilityMod.DecodeCFrame, utilityMod, cameraData[KEY_ORIGIN])
+            if okDec and typeof(decoded) == "CFrame" then
+                originPos = decoded.Position
+            end
+        end
+
+        local targetPos = targetPart.Position
+        cameraData[KEY_AIM] = utilityMod:EncodeCFrame(CFrame.lookAt(originPos, targetPos))
+        cameraData[KEY_HIT_PART] = targetPart
+        cameraData[KEY_HIT_OFFSET] = utilityMod:EncodeCFrame(CFrame.identity)
+    end
+
+    local function hookWeaponMethod(tbl, methodName)
+        local original = rawget(tbl, methodName)
+        if type(original) ~= "function" or hookedFns[original] or type(hookfunction) ~= "function" then
+            return
+        end
+
+        hookedFns[original] = true
+        local oldFn
+        local wrap = function(self, ...)
+            local results = table.pack(oldFn(self, ...))
+            if not unloaded and enabled and results[1] == true and type(results[3]) == "table" then
+                local fighter = type(self) == "table" and self.ClientFighter
+                if type(fighter) == "table" and fighter.IsLocalPlayer and ensureModules() then
+                    pcall(function()
+                        local targetPart = findBestTargetPart()
+                        if targetPart then
+                            patchCameraData(results[3], targetPart)
+                        end
+                    end)
+                end
+            end
+            return table.unpack(results, 1, results.n)
+        end
+
+        local wrapped = type(newcclosure) == "function" and newcclosure(wrap) or wrap
+        oldFn = hookfunction(original, wrapped)
+        hookedFns[wrapped] = true
+        table.insert(hookedEntries, { tbl = tbl, methodName = methodName, original = oldFn })
+    end
+
+    local function scanItemMetatables(item)
+        local cur = item
+        for _ = 1, 6 do
+            local mt = type(cur) == "table" and getmetatable(cur)
+            local idx = type(mt) == "table" and mt.__index
+            if type(idx) ~= "table" then
+                break
+            end
+            -- Stop before ClientItem / ReplicatedClass (ClientItem defines Input/Equip, not weapon fire)
+            if rawget(idx, "Input") ~= nil and rawget(idx, "StartShooting") == nil then
+                break
+            end
+            for _, methodName in ipairs(HOOK_METHOD_NAMES) do
+                hookWeaponMethod(idx, methodName)
+            end
+            cur = idx
+        end
+    end
+
+    local function scanLocalFighterItems()
+        if unloaded or not enabled or not ensureModules() then return end
+        if not fighterControllerMod or type(fighterControllerMod.GetFighter) ~= "function" then return end
+
+        local ok, fighter = pcall(fighterControllerMod.GetFighter, fighterControllerMod, player)
+        if not ok or type(fighter) ~= "table" then return end
+
+        if type(fighter.EquippedItem) == "table" then
+            scanItemMetatables(fighter.EquippedItem)
+        end
+        if type(fighter.Items) == "table" then
+            for _, item in pairs(fighter.Items) do
+                if type(item) == "table" then
+                    scanItemMetatables(item)
+                end
+            end
+        end
+    end
+
+    local lastScan = 0
+    local function ensureHookLoop()
+        if hookLoopConn or unloaded then return end
+        hookLoopConn = RunService.Heartbeat:Connect(function()
+            if unloaded or not enabled then return end
+            local now = os.clock()
+            if now - lastScan >= 0.5 then
+                lastScan = now
+                pcall(scanLocalFighterItems)
+            end
+        end)
+    end
+
+    local function onMagicBulletEnabled()
+        if aimbotApi and aimbotApi.Get() then
+            aimbotApi.Set(false)
+        end
+        ensureHookLoop()
+        task.spawn(scanLocalFighterItems)
+    end
+
+    if toggleApi then
+        toggleApi.Subscribe(function(state)
+            enabled = not not state
+            if enabled then
+                onMagicBulletEnabled()
+            end
+        end)
+    end
+
+    if enabled then
+        onMagicBulletEnabled()
+    end
+
+    RegisterUnload(function()
+        unloaded = true
+        enabled = false
+        if hookLoopConn then
+            pcall(function() hookLoopConn:Disconnect() end)
+            hookLoopConn = nil
+        end
+        for _, entry in ipairs(hookedEntries) do
+            if type(entry.tbl) == "table" and type(entry.original) == "function" then
+                entry.tbl[entry.methodName] = entry.original
+            end
+        end
+    end)
+end
+-- ** Magic Bullet Logic Ends Here ** --
 
 
 ---------------------------------------------------------------------------
