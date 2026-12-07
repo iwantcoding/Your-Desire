@@ -4,6 +4,19 @@
 --  DM on Discord for requests: kazekan_.
 -- ────────────────────────────────────────────────────────────────────
 
+-- Your Desire doesn't work on low-end executors
+if type(identifyexecutor) == "function" then
+    local ok, executorName = pcall(identifyexecutor)
+    if ok and type(executorName) == "string" then
+        local name = executorName:lower()
+        if name == "xeno" or name == "solara" then
+            warn("[YourDesire] Your executor (" .. executorName .. ") is not supported.")
+            return
+        end
+    end
+end
+
+
 local MISC_CONFIG_URL = "https://raw.githubusercontent.com/iwantcoding/Your-Desire/main/misc.json"
 
 local isfileLocal = type(isfile) == "function" and isfile or nil
@@ -36,6 +49,11 @@ local envAPI = {
 }
 
 -- not all executors support these, so we check and if missing return
+
+--[[
+- Some executors stub these  instead of leaving them as nil, meaning 
+-- that even if this passes the script might still fail regardless if the check passes
+]]
 local REQUIRED_ENV = {
     "isfile",
     "readfile",
