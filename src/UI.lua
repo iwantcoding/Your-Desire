@@ -3617,7 +3617,7 @@ end
 local function buildAllCategories()
     local visualCat = createCategory("Visuals", "Configure player ESP, chams, and visual clarity", 1)
     local combatCat = createCategory("Combat", "Configure combat features and targeting behavior", 2)
-    local rageCat = createCategory("Rage", "High-risk movement and target manipulation tools", 3)
+    local rageCat = createCategory("Rage", "Beaware! If a player records you in-game and then reports you, there is a chance to get banned mid-game.", 3)
     local settingsCat = createCategory("Settings", "Manage menu behavior, profiles, and developer tools", 4)
     local customCat = createCategory("Customization", "Themes, spoofing, lighting, and cosmetic unlockers", 5)
 
@@ -3669,7 +3669,7 @@ local function buildAllCategories()
         local autoRight
         Controls.autoShootToggle, autoRight = other.addToggle("Auto-Shoot", "combat.autoShoot", false, "Shoots automatically when an enemy is in your crosshair.")
         Controls.enableAutoShootKeybind = other.addInlineKeybind(autoRight, "Auto-Shoot Keybind", "combat.enableAutoShootKey", Enum.KeyCode.Y)
-        Controls.magicBulletToggle = other.addToggle("Magic Bullet", "combat.magicBullet", false, "Redirects shots to the closest enemy head without needing them in view.")
+        Controls.magicBulletToggle = other.addToggle("Magic Bullet", "combat.magicBullet", false, "Redirects shots to the closest enemy head. Your Desire bypasses client-side ac, but detection vector is not fully known, use with caution")
     end
 
     -- ** RAGE ** --

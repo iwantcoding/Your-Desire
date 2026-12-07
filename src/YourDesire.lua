@@ -4,12 +4,7 @@
 --  DM on Discord for requests: kazekan_.
 -- ────────────────────────────────────────────────────────────────────
 
-local canUse = true
-
-if not canUse then
-    warn("Your Desire is temporarily down and does not work, please wait for an update before trying again")
-    return
-end
+local MISC_CONFIG_URL = "https://raw.githubusercontent.com/iwantcoding/Your-Desire/main/misc.json"
 
 local isfileLocal = type(isfile) == "function" and isfile or nil
 local readfileLocal = type(readfile) == "function" and readfile or nil
@@ -26,6 +21,7 @@ local envAPI = {
     mousemoverel = type(mousemoverel) == "function" and mousemoverel or nil,
     mouse1press = type(mouse1press) == "function" and mouse1press or nil,
     mouse1release = type(mouse1release) == "function" and mouse1release or nil,
+    -- request is sUNC defined? but we should check for the other ones anyway, some executors might implement them and not this one
     request = (type(http_request) == "function" and http_request)
         or (type(request) == "function" and request)
         or (type(syn) == "table" and type(syn.request) == "function" and syn.request)
@@ -38,6 +34,55 @@ local envAPI = {
     newcclosure = type(newcclosure) == "function" and newcclosure or nil,
     getconnections = type(getconnections) == "function" and getconnections or nil,
 }
+
+-- not all executors support these, so we check and if missing return
+local REQUIRED_ENV = {
+    "isfile",
+    "readfile",
+    "writefile",
+    "gethui",
+    "Drawing",
+    "mousemoverel",
+    "mouse1press",
+    "mouse1release",
+    "request",
+    "hookfunction",
+    "hookmetamethod",
+    "getnamecallmethod",
+    "newcclosure",
+    "getconnections",
+}
+
+do
+    local missing = {}
+    for _, key in ipairs(REQUIRED_ENV) do
+        if envAPI[key] == nil then
+            table.insert(missing, key)
+        end
+    end
+
+    -- loadstring is required by loadChunk() but is not part of envAPI
+    if loadstringLocal == nil then
+        table.insert(missing, "loadstring")
+    end
+
+    if #missing > 0 then
+        warn("[YourDesire] Your executor is missing required environment functions: "
+            .. table.concat(missing, ", ")
+            .. " — script will not run.")
+        return
+    end
+end
+
+---------------------------------------------------------------------------
+
+local miscConfig = game:GetService("HttpService"):JSONDecode(game:HttpGet(MISC_CONFIG_URL))
+
+-- i know its simple and can be removed from the script, but this is just convenience for me.
+if miscConfig.scriptState ~= true then
+    warn("Your Desire is temporarily disabled for review, take a break and come back after a bit.")
+    return
+end
 
 local renv = (getrenvLocal and getrenvLocal()) or _G
 local cleanEnv = setmetatable({}, { __index = renv })
