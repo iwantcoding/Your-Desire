@@ -94,7 +94,47 @@ end
 
 ---------------------------------------------------------------------------
 
-local miscConfig = game:GetService("HttpService"):JSONDecode(game:HttpGet(MISC_CONFIG_URL))
+local function httpGet(url)
+    local ok, res = pcall(function()
+        return envAPI.request({
+            Url = url,
+            Method = "GET",
+        })
+    end)
+
+    if not ok then
+        error("[YourDesire] request() failed for " .. url .. ": " .. tostring(res), 2)
+    end
+
+    if type(res) ~= "table" then
+        error("[YourDesire] request() returned invalid response for " .. url .. ": " .. tostring(res), 2)
+    end
+
+    local status = res.StatusCode or res.Status or res.statusCode
+    local body = res.Body or res.body
+
+    if status and (status < 200 or status >= 300) then
+        error("[YourDesire] HTTP " .. tostring(status) .. " fetching " .. url, 2)
+    end
+
+    if type(body) ~= "string" or #body == 0 then
+        error("[YourDesire] Empty response body for " .. url, 2)
+    end
+
+    return body, status
+end
+
+local miscConfig
+do
+    local body = httpGet(MISC_CONFIG_URL)
+    local ok, decoded = pcall(function()
+        return game:GetService("HttpService"):JSONDecode(body)
+    end)
+    if not ok then
+        error("[YourDesire] Failed to decode misc.json: " .. tostring(decoded), 2)
+    end
+    miscConfig = decoded
+end
 
 -- i know its simple and can be removed from the script, but this is just convenience for me.
 if miscConfig.scriptState ~= true then
@@ -134,7 +174,7 @@ local function fetchSource(fileName)
         assert(isfileLocal(path), "[YourDesire] Offline file not found in workspace: " .. path)
         return readfileLocal(path)
     elseif MODE == "Online" then
-        return game:HttpGet(GITHUB_BASE .. fileName)
+        return httpGet(GITHUB_BASE .. fileName)
     else
         error("[YourDesire] Invalid mode: " .. tostring(MODE) .. " (expected 'Online' or 'Offline')", 2)
     end
